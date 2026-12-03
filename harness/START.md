@@ -90,3 +90,17 @@ Từ closeout, worker chỉ sửa source trong assigned worktree. Git common dir
 Engineering Journal dùng object journal trong STATUS.json, key là event ID ổn định. Cập nhật cùng key khi có retry hoặc kết quả mới, không append event trùng. Mỗi event chỉ ghi decision, candidate/base, kết quả có số đếm, sanitized evidence reference và next action. Dùng BOOTSTRAP_REPORT.md cho diễn giải. Khi resume kiểm tra trạng thái Git thật trước khi dùng entry cũ. Không lưu transcript, token, key, hồ sơ hoặc dữ liệu runtime trong journal.
 
 Mỗi checkpoint phải có review độc lập, exact candidate SHA và integrated checks trước khi cập nhật baseline. Publication cần owner duyệt ref và SHA cụ thể, rồi xác minh ls-remote và clone mới. Không suy ra readiness từ file cấu hình hoặc test bị skip. Cho tới khi tích hợp sản phẩm đầu tiên được kiểm chứng, chỉ một editing worker hoạt động. Electron là legacy tùy chọn.
+
+## Resume sau Windows Sandbox setup
+
+Owner đã duyệt setup Windows Sandbox và exact push của 706a3656ab1fa2ac3fdf9108509e531af846796d. Remote SHA đã khớp. Commit tài liệu sau checkpoint chỉ ghi tiến độ. Giữ candidate sản phẩm/test cố định tại SHA đã duyệt khi tạo checkout isolated.
+
+Sau khi máy khởi động lại, mở lại chat này và worktree usaco-ide-2-rebuild. Chạy git status, git worktree list và git rev-parse HEAD, đọc Journal trong BOOTSTRAP_REPORT.md. Đối chiếu remote bằng git ls-remote origin refs/heads/rebuild/integration. Kết quả setup hệ thống nằm tại LOCALAPPDATA/USACO-IDE-Campaign00-2026-12-03/windows-sandbox-setup-706a3656ab1f/result.json. Không chạy hoặc import artifact runtime như host command.
+
+Xác nhận Containers-DisposableClientVM là Enabled và WindowsSandbox.exe hiện diện. Nếu cần reboot, báo owner lưu việc trước, chờ owner xác nhận sẵn sàng. Không dùng lịch reboot tự động. Nếu feature unavailable hoặc guest không khởi động, giữ Batch B BLOCKED, đề xuất Linux VM có disk guest giới hạn thay cho workaround full access.
+
+Khởi động Windows Sandbox chỉ sau khi cấu hình network/clipboard/audio/video/printer/vGPU tắt, source mapping read-only và không map host user home/controller/private state. Runtime, temp, dữ liệu synthetic, browser profile ở guest. Harmless fixture phải chứng minh nguồn read-only, host canary không đọc được, network bị chặn, timeout/memory/process-tree/output riêng và giới hạn disk phù hợp trước C++ bất kỳ. Không coi Job Object hoặc MemoryInMB là đầy đủ filesystem/network isolation.
+
+Sau gate PASS, tạo checkout/source inventory exact candidate, review lockfiles và dependencies. Cài từ lockfiles trong guest, dùng artifact/cache đã review khi network runtime tắt. Chạy frontend/backend/Judge tests, contained web app, asset HTTP/browser console, E2E và screenshot quan sát. Ghi command, môi trường, hash, exit và counts cho exact SHA. Mọi failure sản phẩm chỉ ghi backlog. Electron tùy chọn. Không mở TC-01 hoặc redesign.
+
+Cập nhật Journal readable trong BOOTSTRAP_REPORT.md và trạng thái sau mỗi checkpoint. Commit chỉ tài liệu này khi có thay đổi. Mọi push commit mới cần owner approval riêng.

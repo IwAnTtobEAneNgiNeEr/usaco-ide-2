@@ -92,3 +92,15 @@ Cần independent encrypted backup trên thiết bị hoặc storage khác. Chư
 Các thay đổi closeout chỉ chạm harness, CI, role instructions và tài liệu governance. Product behavior, CSS, application architecture và TC-01 implementation chưa thay đổi. Bảy fixes vẫn ở baseline. Worktree tạm được giữ lại để review. Rollback bằng worktree mới từ checkpoint đã xác minh, giữ history hiện tại.
 
 READY_FOR_RECONSTRUCTION chưa đạt vì mandatory local web development/runtime gates còn BLOCKED. Việc cần owner thực hiện nhỏ nhất là duyệt bật Windows Sandbox. Exact local publication candidate và kết quả test cuối được trả trong handoff cùng manifest evidence; push candidate đó cần approval mới.
+
+## Engineering Journal readable checkpoint · Windows Sandbox setup
+
+Các event dưới đây là bản ghi Git-tracked đã lọc dữ liệu riêng. Event ID ổn định được cập nhật tại chỗ khi có retry. Raw evidence và key vẫn ngoài Git.
+
+| ID | Quyết định và bằng chứng | Kết quả và bước tiếp theo |
+| --- | --- | --- |
+| J08-WSB-APPROVAL | Owner duyệt bật Windows Sandbox nếu edition và virtualization phù hợp, push exact SHA 706a3656ab1fa2ac3fdf9108509e531af846796d và yêu cầu thông báo trước reboot | Chỉ setup hệ thống và Batch B được phép. Product reconstruction và TC-01 implementation vẫn chưa được phép |
+| J09-PUBLICATION | Bundle verify PASS, bundle SHA-256 89f16feb24dd8acaf9eb00e9ee189b4f03c01874d0bf5f28141df6d09471f02e. Quét introduced history PASS, product diff từ preservation baseline rỗng | Push thành công. ls-remote refs/heads/rebuild/integration trùng exact SHA 706a3656ab1fa2ac3fdf9108509e531af846796d |
+| J10-PREFLIGHT | Windows 10 Pro build 19045 x64, RAM 7.9 GiB, firmware virtualization/VM monitor/SLAT True, hypervisor hiện False. Executor hiện không elevated | Dùng Windows PowerShell và DISM optional-feature chính thức với NoRestart. Cần UAC; giữ kết quả setup để resume |
+| J11-SETUP | Chưa chạy Enable-WindowsOptionalFeature tại thời điểm checkpoint trước setup | Chờ kết quả thực thi. Không coi feature enabled là containment PASS |
+| J12-RESUME | Candidate ứng dụng và test sau reboot phải cố định 706a3656ab1fa2ac3fdf9108509e531af846796d, độc lập với commit tài liệu mới | Đọc START, kiểm tra Git và feature state, chạy harmless containment trước dependencies/app/C++ |

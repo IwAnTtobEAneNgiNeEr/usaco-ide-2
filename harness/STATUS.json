@@ -2,7 +2,7 @@
   "campaign": "FINAL_CLOSEOUT",
   "verdict": "BOOTSTRAP_PARTIAL",
   "integrationBranch": "rebuild/integration",
-  "delivery": "LOCAL_CHANGES_AFTER_VERIFIED_REMOTE_CHECKPOINT",
+  "delivery": "PUSHED_706a365_DOC_PROGRESS_LOCAL",
   "septemberRecovery": "BLOCKED",
   "productReconstruction": "NOT_AUTHORIZED",
   "checks": {
@@ -140,10 +140,16 @@
       "detail": "BLOCKED_HTTP_401",
       "changes": "NOT_RUN_OWNER_APPROVAL_REQUIRED"
     },
-    "appRuntime": "BLOCKED_ENVIRONMENT_NOT_PROVISIONED"
+    "appRuntime": "BLOCKED_ENVIRONMENT_NOT_PROVISIONED",
+    "windowsSandboxSetup": {
+      "status": "NOT_RUN",
+      "ownerApproved": true,
+      "reboot": "NOT_REQUESTED",
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d"
+    }
   },
-  "next": "Owner approval for Windows Sandbox optional feature setup and restart if required; no product tasks until mandatory local web gates pass.",
-  "remoteRef": "4eb5d2c5709e3345599388fd807a28939412045f",
+  "next": "Enable approved Windows Sandbox with NoRestart, report actual result and notify owner before reboot; resume Batch B at frozen candidate.",
+  "remoteRef": "706a3656ab1fa2ac3fdf9108509e531af846796d",
   "freshRemoteClone": "BLOCKED",
   "forgeTransferDirection": "NOT_APPROVED",
   "journal": {
