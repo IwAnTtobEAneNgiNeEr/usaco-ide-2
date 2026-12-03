@@ -152,9 +152,35 @@
       "reboot": "NOT_REQUESTED",
       "restartNeeded": false,
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d"
-    }
+    },
+    "windowsSandboxActualStartup": {
+      "status": "PASS",
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+      "hypervisorPresent": true,
+      "administrativeFeatureQuery": "BLOCKED_0x80070005"
+    },
+    "windowsSandboxHarmless": {
+      "status": "PASS",
+      "sourceWrite": "EPERM",
+      "privateHostCanary": "ENOENT",
+      "network": "ENETUNREACH",
+      "activeAdapters": 0,
+      "timeoutMs": 715,
+      "outputCaptureBytes": 66560,
+      "vmMemoryMiB": 4095,
+      "scope": "VM/mapping/harmless Node fixtures only"
+    },
+    "guestFrontendUnit": {
+      "status": "PASS",
+      "tests": 239,
+      "pass": 239,
+      "fail": 0,
+      "skip": 0,
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d"
+    },
+    "perJobResourceIsolation": "BLOCKED"
   },
-  "next": "Owner runs approved Windows optional-feature command in an interactive Administrator terminal outside this executor; report result before any reboot. Resume Batch B only after actual containment gates pass.",
+  "next": "Owner selects/provisions environment for per-job resource and disk/export isolation; do not expand harness or run untrusted C++ under incomplete gates.",
   "remoteRef": "706a3656ab1fa2ac3fdf9108509e531af846796d",
   "freshRemoteClone": {
     "status": "PASS",
@@ -204,6 +230,11 @@
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
       "result": "Exact push remote verified. Administrator child could not access DISM edition query (0x80070005). No feature enable or reboot performed.",
       "next": "Owner interactive Administrator servicing, preserving NoRestart and user save-work confirmation"
+    },
+    "J13-POSTBOOT": {
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+      "result": "Windows Sandbox actual startup, readonly source, denied host canary, no network, frontend 239/239 passed; per-job resource limits remain BLOCKED",
+      "next": "See readable Journal J13-J19 in BOOTSTRAP_REPORT.md"
     }
   }
 }

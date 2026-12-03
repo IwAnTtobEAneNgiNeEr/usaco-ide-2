@@ -112,3 +112,25 @@ Hai lần setup/diagnostic có giới hạn đã xác nhận executor không tru
 Không yêu cầu reboot vì feature chưa được enable. Bước nhỏ nhất là owner mở Windows PowerShell bằng Run as administrator trực tiếp trên desktop, chạy Enable-WindowsOptionalFeature -FeatureName Containers-DisposableClientVM -All -Online -NoRestart, rồi gửi kết quả State/RestartNeeded hoặc lỗi. Nếu command thành công, chờ owner lưu công việc và xác nhận sẵn sàng trước khi restart. Nếu cùng lỗi 0x80070005 xảy ra ở phiên interactive, dừng setup và yêu cầu quản trị viên kiểm tra quyền servicing DISM; không nới ACL hay tắt bảo mật. Khi Sandbox không khả dụng, phương án kế tiếp là Linux VM đã được provision với network tắt, disk guest giới hạn và mapping chỉ đọc. Chưa cài VM.
 
 Readiness vẫn BOOTSTRAP_PARTIAL. Batch B application/compiler/browser tests, screenshots và resource containment đều BLOCKED. Các kết quả frontend 239/239 và harness 14/14 trước đây vẫn gắn SHA cũ tương ứng, không được diễn giải thành runtime PASS sau reboot.
+
+## Post-reboot Batch B actual execution
+
+Ngày 03/12/2026. Máy đã reboot ngoài task, WindowsSandbox.exe hiện diện và HypervisorPresent True. DISM query qua executor vẫn trả 0x80070005 nhưng guest Windows Sandbox thực tế khởi động thành công. Không chạy lại enable feature và không yêu cầu restart thêm.
+
+Source cố định 706a3656ab1fa2ac3fdf9108509e531af846796d được export vào staging riêng. Hai guest dùng network, clipboard, vGPU, audio/video/printer redirection Disabled, VM memory cấu hình 4096 MiB. Chỉ map input/tools/source read-only và output evidence owned writable. Không map host user home, credential hoặc controller state. Node binary có Authenticode Valid. Host output chỉ được đọc như dữ liệu với size cap; không thực thi artifact guest ở host.
+
+| Journal ID | Thực thi và kết quả | Giới hạn và tiếp tục |
+| --- | --- | --- |
+| J13-GUEST | PASS. Guest WDAGUtilityAccount, Windows 10.0.19041, startup/logon script thực thi. Host hypervisor đã hoạt động | Feature query hành chính vẫn BLOCKED trong executor; guest startup là bằng chứng thực thi mới |
+| J14-CONTAINMENT | Source read PASS, source write EPERM, host private synthetic canary ENOENT, host API env variables không hiện diện. External TCP ENETUNREACH | Đây là kiểm tra cụ thể cho mapping và canary, không phải đánh giá public Judge |
+| J15-NETWORK-RETRY | Probe adapter đầu tiên hết thời gian hoặc không trả kết quả trong cửa sổ 10 giây. Lần hai dùng path PowerShell rõ ràng và timeout 30 giây, exit 0, active adapter count 0 | Giữ lần FAIL đầu trong evidence; không suy từ cấu hình thành PASS |
+| J16-RESOURCE | VM báo 4095 MiB RAM. Harmless timeout báo ETIMEDOUT sau 715 ms. Output capture báo ENOBUFS khi thu 66560 bytes, với maxBuffer cấu hình 65536 | Có overshoot một chunk ở capture. Chưa chứng minh hard memory/CPU/disk per job hoặc descendant cleanup khi một job timeout |
+| J17-FRONTEND | PASS 239/239, 0 fail/cancel/skip/todo, exit 0 trong guest thứ hai. Lệnh Node TAP tương ứng package frontend test, source read-only và data/temp trong guest | Không cần dependency install cho pure frontend suite. Full backend/Judge/browser chưa chạy |
+| J18-SOURCE | Inventory đủ 561 source entries. 541 file byte-identical với Git blob, 20 file chỉ khác LF/CRLF do export. Không có mismatch khác | Giữ khác biệt line ending trong evidence, không sửa source để làm test pass |
+| J19-CLEANUP | Hai guest do task tạo được kết thúc theo PID launcher/parent-child đã xác minh. Output logs được giữ | Đây là lifecycle cleanup của toàn guest, chưa chứng minh cleanup descendants per job |
+
+Evidence ở sibling sandbox-batch-b-706a365-20261203. verified-summary.json gắn candidate, counts và SHA-256 của hai WSB config, containment result và frontend log. Frontend log SHA-256 acb62b4df96b12ff6c346cb983b1893e03125e17a1ede1b975668ddff8dabfe2. Chỉ summary sanitized được chép vào Git; raw process command line và session logs không được export.
+
+Verdict vẫn BOOTSTRAP_PARTIAL. C++ chưa được map hoặc chạy. App server/backend/Judge/browser E2E và UI screenshot vẫn BLOCKED do resource/job gates. Không coi 4096 MiB VM config là per-process memory enforcement, không coi output capture cap là disk quota. Writable output host mapping chưa phù hợp cho arbitrary untrusted process có thể ghi trực tiếp; cần loại mapping writable trong giai đoạn untrusted execution hoặc giới hạn export được kiểm chứng.
+
+Bước nhỏ nhất để mở remaining gates là execution environment có hard job memory/time/CPU, disk guest hữu hạn và export tách khỏi untrusted process. Windows Sandbox đơn thuần không cung cấp các per-job control này. Có thể dùng native Job Object trong guest cùng disk/export boundary đã xác minh; việc xây thêm runner sẽ vượt giới hạn không mở rộng harness hiện tại. Phương án thay thế là một Linux VM được provision có fixed virtual disk và per-job resource controls. Chưa cài hoặc cấu hình VM; cần owner quyết định môi trường trước khi tiếp tục các gate đó. Product và TC-01 implementation vẫn chưa được phép.
