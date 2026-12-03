@@ -81,3 +81,21 @@ Hợp đồng TC-01 đặt điều kiện mở Xưởng theo current full-suite 
 Candidate local chỉ công bố sau review SHA cuối, inventory source và scan toàn dải commit. Đích đề xuất là origin ref refs/heads/rebuild/integration. Chờ quyền push cụ thể từ owner. Sau quyền push cần git ls-remote bằng exact SHA, clone tươi vào thư mục độc lập, cài từ lockfile và chạy các check được containment hỗ trợ. Backup ngoài Git hiện cùng ổ đĩa; đề nghị bản thứ hai trên thiết bị hoặc kho mã hóa độc lập, loại private controller state và credential.
 
 Nguồn compatibility và fallback: [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox). Hai báo cáo lỗi được đối chiếu như kịch bản cần thử, không suy thành nguyên nhân trên máy này: [#56333](https://github.com/openai/codex/issues/56333), [#61268](https://github.com/openai/codex/issues/61268).
+
+## Campaign 01 initial analysis · 03/12/2026
+
+W0 preservation gate reviewed against local history. Original checkout remains at 6af3ada with seven original changes byte-identical to its opening manifest. Integration includes those changes in a8247e2. Product files have no later modifications through candidate 4eb5d2c. Current elevated canaries prove coding-agent filesystem and network controls for the exact tested paths. Application and compiler containment remain unverified, so TC-01 runtime reproduction remains NOT_RUN.
+
+TC-01 code analysis confirms a likely eligibility mismatch. applicationProjectStore reads historical meta.lastVerdict, while judgeState builds current eligibility using the current fingerprint and immutable attempts. The Workshop picker also includes historical lastVerdict and legacy solved status. This is a code-level risk, not a reproduced defect. The contract records source paths, negative evidence classes and direct-input preservation. W1-A remains behind the TC-01 review and integration dependency.
+
+Remote publication attempt for the authorized candidate 4eb5d2c5709e3345599388fd807a28939412045f is waiting in Git Credential Manager. A concurrent authenticated ls-remote confirms refs/heads/rebuild/integration is absent. No remote SHA exists yet and no fresh remote clone was possible. Existing local bundle clone validated 560 tracked files and passed repository static checks, which does not satisfy remote-clone proof. Resume the waiting push only after the owner completes Git Credential Manager authentication in the active session. Do not substitute another credential source.
+
+## Campaign 01 W0 and remote publication · 03/12/2026
+
+Owner approved push of 4eb5d2c5709e3345599388fd807a28939412045f to origin/refs/heads/rebuild/integration. Push succeeded. git ls-remote returned that exact SHA.
+
+Fresh remote clone: C:/Users/Dell/Documents/Codex/2026-11-28/clo/usaco-ide-2-rebuild-remote-2026-12-03. HEAD matched the remote SHA. Inventory contained 560 tracked paths, with 0 missing or extra paths. All 560 Git blobs matched candidate mode, object ID, SHA-256 and byte length. Twenty working-tree files had line-ending byte differences after checkout, while Git blob identities matched. Static repository check passed with 560 files, 365 JavaScript syntax checks, 21 JSON files and 0 detected credential shapes. The frontend suite ran in the elevated workspace sandbox and passed 239/239 with 0 failures, skips, cancellations or todo.
+
+W0 preservation PASS. Seven preserved product changes match the preservation commit. The remote clone includes all tracked source and static assets. Static integrity confirms exact repository blobs. The frontend suite confirms the clone runs without local dependency installation. Application package installation, actual served CSS/JS/font response checks, browser screenshots, Electron and compiler remain blocked or not run because their application process containment gates have not been established.
+
+TC-01 analysis remains code review only. Source edit, STALE projection, restart and Workshop eligibility still require isolated Judge execution and are NOT_RUN. W1-A is not bound or dispatched because its explicit dependency is TC-01 review and integration. Its base must be assigned only after that dependency advances the integration branch.

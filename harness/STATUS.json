@@ -1,10 +1,10 @@
 {
-  "campaign": "00.1",
+  "campaign": "01",
   "verdict": "BOOTSTRAP_PARTIAL",
   "integrationBranch": "rebuild/integration",
-  "delivery": "LOCAL_ONLY",
+  "delivery": "PUSHED",
   "septemberRecovery": "BLOCKED",
-  "productReconstruction": "NOT_RUN",
+  "productReconstruction": "ANALYSIS_ONLY",
   "checks": {
     "backup": "PASS",
     "staticBaseline": "PASS",
@@ -38,7 +38,13 @@
     "fullCompiler": "BLOCKED",
     "browser": "BLOCKED",
     "electron": "BLOCKED",
-    "freshRemoteClone": "NOT_RUN",
+    "freshRemoteClone": {
+      "status": "PASS",
+      "sha": "4eb5d2c5709e3345599388fd807a28939412045f",
+      "trackedPaths": 560,
+      "blobMismatches": 0,
+      "workingTreeLineEndingDifferences": 20
+    },
     "harnessFixture": {
       "status": "PASS",
       "pass": 13,
@@ -75,7 +81,22 @@
     "runtimeDataIsolation": "BLOCKED",
     "resourceLimits": "BLOCKED",
     "baselineScreenshots": "BLOCKED",
-    "remoteRef": "NOT_RUN"
+    "remoteRef": "PASS",
+    "sandboxActual": "PASS",
+    "browserContainment": "BLOCKED",
+    "tc01Analysis": "PASS_CODE_REVIEW",
+    "w1APrepared": "WAITING_FOR_TC01_REVIEW_AND_INTEGRATION",
+    "freshCloneStatic": "PASS",
+    "freshCloneFrontendUnit": {
+      "status": "PASS",
+      "pass": 239,
+      "fail": 0,
+      "skip": 0
+    },
+    "w0": "PASS",
+    "tc01Runtime": "BLOCKED_CONTAINMENT"
   },
-  "next": "Obtain owner approval for supported application/compiler containment and exact-SHA push after local candidate review."
+  "next": "Resolve TC-01 runtime containment and review/integrate its findings before binding W1-A to the resulting integration SHA.",
+  "remoteRef": "4eb5d2c5709e3345599388fd807a28939412045f",
+  "freshRemoteClone": "BLOCKED"
 }
