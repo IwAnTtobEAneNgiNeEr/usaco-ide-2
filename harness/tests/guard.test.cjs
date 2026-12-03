@@ -1,0 +1,194 @@
+"use strict";
+
+const {test, before} = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const g = require("../scripts/guard.cjs");
+const schema = require("../schemas/task.json");
+
+let lab, root, remote, base;
+const key = crypto.randomBytes(32);
+const git = (...args) => g.git(root, ...args);
+const dump = (folder, p, s) => fs.writeFileSync(path.join(folder,p),s);
+const define = (id, scope, deps = []) => ({
+  id,role:"frontend",baseSha:base,branch:"codex/rebuild/"+id.toLowerCase(),worktree:id.toLowerCase(),
+  dependencies:deps,writeScope:scope,goal:"Adjust synthetic fixture",acceptance:["Checks pass"],
+  requiredChecks:["synthetic"],forbiddenActions:schema.forbiddenActions,delivery:"LOCAL_ONLY",reviewer:"verifier"
+});
+const options = () => ({integration:base,origin:remote,floor:base,fixture:true,key});
+function worker(task) {
+  const folder = path.join(lab,task.worktree);
+  git("worktree","add","-b",task.branch,folder,base);
+  return folder;
+}
+function commit(folder, ...names) {
+  g.git(folder,"add","--",...names);
+  g.git(folder,"commit","-m","Synthetic scoped edit");
+  return g.head(folder);
+}
+before(() => {
+  // Retain disposable evidence for inspection, with no teardown of user resources.
+  lab = fs.mkdtempSync(path.join(os.tmpdir(),"campaign00-synthetic-"));
+  root = path.join(lab,"integration");
+  remote = path.join(lab,"remote.git");
+  fs.mkdirSync(root);
+  git("init","-b","rebuild/integration");
+  git("config","user.name","Synthetic Harness");
+  git("config","user.email","harness@example.test");
+  git("init","--bare",remote);
+  git("remote","add","origin",remote);
+  dump(root,"a.txt","0\n");
+  dump(root,"b.txt","0\n");
+  dump(root,".gitignore","ignored.css\n");
+  dump(root,"fixture.test.cjs",[
+    'const {test} = require("node:test"); const assert = require("node:assert/strict"); const fs = require("node:fs");',
+    'test("only one flag may be active", () => assert.ok(Number(fs.readFileSync("a.txt")) + Number(fs.readFileSync("b.txt")) <= 1));'
+  ].join("\n"));
+  base = commit(root,"a.txt","b.txt",".gitignore","fixture.test.cjs");
+});
+
+test("positive scoped worktree through commit, signed review, integration and local bare remote", () => {
+  const task = define("POS",["a.txt"]);
+  assert.equal(g.validate([task]).has(task.id),true);
+  const folder = worker(task);
+  assert.deepEqual(g.inspectTask(folder,task,options()).changed,[]);
+  dump(folder,"a.txt","1\n");
+  const candidate = commit(folder,"a.txt");
+  const review = g.review(folder,task,options());
+  assert.equal(g.verifyReceipt(review,key,{candidate}).status,"REVIEWED");
+  assert.equal(g.integrationCheck(folder,base,candidate,[review],[],options())[0].status,"PASS");
+  git("merge","--ff-only",candidate);
+  assert.equal(g.head(root),candidate);
+  // This is a synthetic local bare remote. No network is involved.
+  git("push",remote,candidate+":refs/heads/rebuild/integration");
+  g.requireRemote(root,remote,"refs/heads/rebuild/integration",candidate);
+  assert.throws(() => g.requireRemote(root,remote,"refs/heads/rebuild/integration",base),/Remote SHA mismatch/);
+  assert.throws(() => g.requireRemote(root,remote,"refs/heads/main",candidate),/Unsafe publication/);
+});
+test("reject schema errors, duplicate IDs, dangling edges, cycles and concurrent overlaps", () => {
+  const a=define("A1",["frontend"]);
+  const b=define("B1",["frontend/styles"]);
+  assert.throws(() => g.validate([{...a,extra:true}]),/schema/);
+  assert.throws(() => g.validate([a,a]),/duplicate/);
+  assert.throws(() => g.validate([{...a,dependencies:["MISSING"]}]),/Missing dependency/);
+  assert.throws(() => g.validate([{...a,dependencies:[b.id]},{...b,dependencies:[a.id]}]),/cycle/);
+  assert.throws(() => g.validate([a,b]),/Overlapping/);
+  assert.doesNotThrow(() => g.validate([a,{...b,dependencies:[a.id]}]));
+});
+test("reject unsafe Git, publication and protected baseline attributes", () => {
+  const a=define("POLICY",["a.txt"]);
+  assert.throws(() => g.validate([{...a, delivery:"FORCE_PUSH"}]),/publication/);
+  assert.throws(() => g.validate([{...a, forbiddenActions:["worker-approval"]}]),/forbidden/);
+  assert.throws(() => g.validate([{...a, writeScope:["harness"]}]),/Protected/);
+  assert.throws(() => g.validate([{...a, branch:"main"}]),/branch/);
+  assert.throws(() => g.assertBase(root,g.head(root),g.head(root),"0".repeat(40)),/Git check failed/);
+});
+test("reject malformed, stale or unrelated SHA and wrong working directory", () => {
+  const a=define("STALE",["a.txt"]);
+  const folder=worker(a);
+  assert.throws(() => g.validate([{...a,baseSha:"bad"}]),/Incorrect exact/);
+  assert.throws(() => g.inspectTask(folder,a,{...options(),integration:g.head(root)}),/Stale/);
+  assert.throws(() => g.inspectTask(path.join(folder,".."),a,options()),/Git check failed|Wrong working/);
+});
+test("reject forgotten untracked CSS, staged deletion, rename and unstaged out-of-scope changes", () => {
+  const a=define("SCOPE",["a.txt"]);
+  const folder=worker(a);
+  dump(folder,"new.css","html {}\n");
+  assert.throws(() => g.inspectTask(folder,a,options()),/Outside scope: new.css/);
+  fs.unlinkSync(path.join(folder,"new.css"));
+  dump(folder,"b.txt","1\n");
+  assert.throws(() => g.inspectTask(folder,a,options()),/Outside scope: b.txt/);
+  dump(folder,"b.txt","0\n");
+  g.git(folder,"rm","b.txt");
+  assert.throws(() => g.inspectTask(folder,a,options()),/Outside scope: b.txt/);
+  const r=define("RENAME",["a.txt"]);
+  const renamed=worker(r);
+  g.git(renamed,"mv","a.txt","b2.txt");
+  assert.throws(() => g.inspectTask(renamed,r,options()),/Outside scope: b2.txt/);
+});
+test("reject overlooked ignored files and Windows traversal", () => {
+  const a=define("IGNORED",["a.txt"]);
+  const folder=worker(a);
+  dump(folder,"ignored.css","html {}\n");
+  assert.throws(() => g.inspectTask(folder,a,options()),/Ignored files/);
+  for (const p of ["../a","x/../a","C:\\path","a.txt:stream","a/CON.css","a./x","a /x",".git/config","//network/p"]) {
+    assert.throws(() => g.normalize(p),/unsafe/);
+  }
+});
+test("reject a linked directory within the apparent scope", () => {
+  const a=define("LINK",["linked"]);
+  const folder=worker(a);
+  fs.symlinkSync(root,path.join(folder,"linked"),process.platform==="win32"?"junction":"dir");
+  assert.throws(() => g.inspectTask(folder,a,options()),/Link or junction/);
+});
+test("reject synthetic secret even if removed in later commit", () => {
+  const a=define("SECRET",["a.txt"]);
+  const folder=worker(a);
+  dump(folder,"a.txt","ghp_"+"S".repeat(36));
+  commit(folder,"a.txt");
+  dump(folder,"a.txt","1\n");
+  commit(folder,"a.txt");
+  assert.throws(() => g.review(folder,a,options()),/Possible secret/);
+});
+test("reject failed and skipped evidence from actual runs", () => {
+  for (const [id,content] of [["FAILED",'require("node:test")("synthetic", () => { throw Error("fixture"); });'],
+      ["SKIPPED",'require("node:test").skip("synthetic", () => {});']]) {
+    const a=define(id,["fixture.test.cjs"]);
+    const folder=worker(a);
+    dump(folder,"fixture.test.cjs",content);
+    commit(folder,"fixture.test.cjs");
+    assert.throws(() => g.review(folder,a,options()),/synthetic=FAIL/);
+  }
+});
+test("reject fabricated DONE, tampered HMAC and stale genuine evidence", () => {
+  const a=define("REVIEW",["a.txt"]);
+  const folder=worker(a);
+  dump(folder,"a.txt","1\n");
+  const candidate=commit(folder,"a.txt");
+  const reviewed=g.review(folder,a,options());
+  assert.throws(() => g.verifyReceipt({body:{status:"DONE"},mac:"0".repeat(64)},key,{}),/Unauthenticated/);
+  assert.throws(() => g.verifyReceipt({...reviewed,body:{...reviewed.body,status:"DONE"}},key,{}),/Unauthenticated/);
+  assert.throws(() => g.verifyReceipt(reviewed,key,{candidate:base}),/Stale/);
+  assert.equal(g.verifyReceipt(reviewed,key,{candidate}).candidate,candidate);
+});
+test("reject combined test failure after two individually passing branches", () => {
+  const a=define("C1",["a.txt"]);
+  const b=define("C2",["b.txt"]);
+  g.validate([a,b]);
+  const ar=worker(a), br=worker(b);
+  dump(ar,"a.txt","1\n");
+  const ac=commit(ar,"a.txt");
+  dump(br,"b.txt","1\n");
+  const bc=commit(br,"b.txt");
+  const receipts=[g.review(ar,a,options()),g.review(br,b,options())];
+  const combined=path.join(lab,"combined");
+  git("worktree","add","-b","combined",combined,base);
+  g.git(combined,"merge","--ff-only",ac);
+  g.git(combined,"merge","--no-edit",bc);
+  const before=g.head(root);
+  assert.throws(() => g.integrationCheck(combined,base,g.head(combined),receipts,[],options()),/Combined required check\(s\): synthetic=FAIL/);
+  assert.equal(g.head(root),before);
+});
+
+test("reject out-of-scope content even when reverted before HEAD", () => {
+  const task=define("HISTORY",["a.txt"]);
+  const folder=worker(task);
+  dump(folder,"b.txt","temporary\n");
+  commit(folder,"b.txt");
+  dump(folder,"b.txt","0\n");
+  dump(folder,"a.txt","1\n");
+  commit(folder,"a.txt","b.txt");
+  assert.throws(() => g.review(folder,task,options()),/Outside scope: b.txt/);
+});
+test("reject files concealed by assume-unchanged or skip-worktree flags", () => {
+  const task=define("HIDDEN",["a.txt"]);
+  const folder=worker(task);
+  g.git(folder,"update-index","--assume-unchanged","b.txt");
+  assert.throws(() => g.inspectTask(folder,task,options()),/Hidden index flags/);
+  g.git(folder,"update-index","--no-assume-unchanged","b.txt");
+  g.git(folder,"update-index","--skip-worktree","b.txt");
+  assert.throws(() => g.inspectTask(folder,task,options()),/Hidden index flags/);
+});

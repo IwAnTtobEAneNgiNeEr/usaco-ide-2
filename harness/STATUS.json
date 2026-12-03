@@ -1,0 +1,51 @@
+{
+  "campaign": "00",
+  "verdict": "BOOTSTRAP_PARTIAL",
+  "integrationBranch": "rebuild/integration",
+  "delivery": "LOCAL_ONLY",
+  "septemberRecovery": "BLOCKED",
+  "productReconstruction": "NOT_RUN",
+  "checks": {
+    "backup": "PASS",
+    "staticBaseline": "PASS",
+    "frontendUnit": {
+      "status": "PASS",
+      "pass": 239,
+      "fail": 0,
+      "skip": 0
+    },
+    "aiFallbackMock": {
+      "status": "PASS",
+      "pass": 4,
+      "fail": 0,
+      "skip": 0
+    },
+    "agentStatus": {
+      "status": "PASS",
+      "pass": 6,
+      "fail": 0,
+      "skip": 0
+    },
+    "configLoad": "PASS",
+    "customRoleDispatch": "NOT_RUN",
+    "nativeMxc": "BLOCKED",
+    "fullCompiler": "BLOCKED",
+    "browser": "BLOCKED",
+    "electron": "BLOCKED",
+    "freshRemoteClone": "NOT_RUN",
+    "harnessFixture": {
+      "status": "PASS",
+      "pass": 13,
+      "fail": 0,
+      "skip": 0
+    },
+    "desktopChildSynthetic": {
+      "status": "PASS",
+      "candidate": "68077de4f86dcc13792c17cc908df8ef1ea705e8",
+      "independentReview": "PASS",
+      "bareRef": "MATCH"
+    },
+    "staticHarness": "PASS"
+  },
+  "next": "Restore verified MXC and explicitly authorize Campaign 01 before preparing W1-A."
+}

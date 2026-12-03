@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "sourceBranch": "frontend-latest-all",
+  "historicalHead": "6af3ada657cff83d2cf9f4a3abe76d5f45f01766",
+  "preservedCommit": "a8247e20d8894f956824adb5a6cbb2622706841e",
+  "integrationBranch": "rebuild/integration",
+  "backupManifestSha256": "e62ce565e52070ba205a45ee1d0957f885e54c698e7a6509e42a4dc0646718b1",
+  "worktreeManifestSha256": "154d6603013e04ca14352cdc2d658344b4828eb71bcb5228e69916939d7e718e",
+  "restoreMatches": 532,
+  "septemberRecovery": "BLOCKED"
+}

@@ -1,0 +1,61 @@
+# Use the active ChatGPT account's default model rather than pinning a model ID.
+forced_login_method = "chatgpt"
+model_reasoning_effort = "high"
+approval_policy = "on-request"
+allow_login_shell = false
+default_permissions = "campaign"
+
+[agents]
+max_concurrent_threads_per_session = 4
+max_depth = 1
+
+[features]
+# The validated CLI's V1 tool honors max_depth. V2 does not.
+multi_agent_v2 = false
+
+[windows]
+# Require MXC for Codex shell commands. App/compilers have a separate project gate.
+sandbox = "mxc"
+
+[shell_environment_policy]
+inherit = "core"
+ignore_default_excludes = false
+
+[permissions.campaign]
+extends = ":workspace"
+
+[permissions.campaign.filesystem]
+"~/.codex" = "deny"
+"~/.ssh" = "deny"
+"~/.aws" = "deny"
+"~/.git-credentials" = "deny"
+"~/.config/gh" = "deny"
+"~/.npmrc" = "deny"
+"~/AppData/Local/USACO-IDE-Campaign00-2026-12-03" = "deny"
+
+[permissions.campaign.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.local" = "deny"
+
+[permissions.campaign.network]
+enabled = false
+
+# Select for independent review or read-only exploration in separate sessions.
+[permissions.campaign-review]
+extends = ":read-only"
+
+[permissions.campaign-review.filesystem]
+"~/.codex" = "deny"
+"~/.ssh" = "deny"
+"~/.aws" = "deny"
+"~/.git-credentials" = "deny"
+"~/.config/gh" = "deny"
+"~/.npmrc" = "deny"
+"~/AppData/Local/USACO-IDE-Campaign00-2026-12-03" = "deny"
+
+[permissions.campaign-review.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.local" = "deny"
+
+[permissions.campaign-review.network]
+enabled = false

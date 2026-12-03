@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "contracts": [
+    "tasks/W1-A.json",
+    "tasks/W1-B.json"
+  ],
+  "laterWaves": [
+    "W2",
+    "W3",
+    "W4",
+    "W5"
+  ]
+}

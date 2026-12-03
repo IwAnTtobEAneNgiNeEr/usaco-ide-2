@@ -1,0 +1,35 @@
+{
+  "id": "W1-A",
+  "role": "frontend",
+  "baseSha": "a8247e20d8894f956824adb5a6cbb2622706841e",
+  "branch": "codex/rebuild/w1-a",
+  "worktree": "w1-a",
+  "dependencies": [],
+  "writeScope": [
+    "frontend/src/main.js",
+    "frontend/src/api.js",
+    "frontend/src/app",
+    "frontend/src/shared",
+    "frontend/index.html",
+    "frontend/test/bootstrap-navigation.test.mjs"
+  ],
+  "goal": "Extract startup and transport contracts with unchanged visible behavior",
+  "acceptance": [
+    "Preserve request URLs, payloads, SSE ordering and cancellation",
+    "Preserve initial navigation and import order"
+  ],
+  "requiredChecks": [
+    "repo-static",
+    "frontend-unit",
+    "browser"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "delivery": "LOCAL_ONLY",
+  "reviewer": "verifier"
+}

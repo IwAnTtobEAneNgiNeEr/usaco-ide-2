@@ -1,0 +1,34 @@
+{
+  "id": "W1-B",
+  "role": "frontend",
+  "baseSha": "a8247e20d8894f956824adb5a6cbb2622706841e",
+  "branch": "codex/rebuild/w1-b",
+  "worktree": "w1-b",
+  "dependencies": [
+    "W1-A"
+  ],
+  "writeScope": [
+    "frontend/index.html",
+    "frontend/styles",
+    "frontend/test/css-ownership.test.mjs"
+  ],
+  "goal": "Establish CSS ownership after transport checkpoint",
+  "acceptance": [
+    "Preserve loaded CSS order, computed token values and actual asset responses",
+    "Require owner review before visual golden adoption"
+  ],
+  "requiredChecks": [
+    "repo-static",
+    "frontend-unit",
+    "browser"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "delivery": "LOCAL_ONLY",
+  "reviewer": "verifier"
+}

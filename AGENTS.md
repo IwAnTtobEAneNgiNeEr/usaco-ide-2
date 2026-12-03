@@ -1,5 +1,9 @@
 # USACO IDE: agent entry point
 
+## Campaign 00 harness
+- On rebuild/integration, start with [harness/START.md](harness/START.md); verify actual state before resuming.
+- Campaign 00 stops at harness validation. Start reconstruction only with owner authorization. Preserve the local baseline and use the scope and review gates for editing worktrees.
+
 ## Authority and scope
 - The original campaign source was ZIP-derived; this checkout has Git ancestry that must be checked against its actual remote and base. Do not invent history for the ZIP or treat it as the latest implementation.
 - Read README.md, docs/security/truth-core.md and docs/operations/development.md before changes. Historical docs/reference/legacy-product-direction.md and docs/HANDOVER.md are context, not competing instructions.

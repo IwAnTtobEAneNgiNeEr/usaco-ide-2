@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "required": [
+    "id",
+    "role",
+    "baseSha",
+    "branch",
+    "worktree",
+    "dependencies",
+    "writeScope",
+    "goal",
+    "acceptance",
+    "requiredChecks",
+    "forbiddenActions",
+    "delivery",
+    "reviewer"
+  ],
+  "editors": [
+    "frontend",
+    "systems",
+    "workshop"
+  ],
+  "checks": [
+    "repo-static",
+    "frontend-unit",
+    "agent-status",
+    "contained-backend",
+    "browser",
+    "electron",
+    "fresh-clone",
+    "harness-test",
+    "synthetic"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "reviewers": [
+    "verifier",
+    "security"
+  ]
+}
