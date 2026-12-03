@@ -28,3 +28,5 @@ jobs:
       # No dependency install, C++/application execution, browser, secrets or deployment.
       - name: Bounded syntax, JSON and repository hygiene
         run: node scripts/verify-repository.cjs
+      - name: Synthetic harness regression checks
+        run: node --test --test-concurrency=1 harness/tests/*.test.cjs

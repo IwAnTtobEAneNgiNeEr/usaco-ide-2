@@ -1,10 +1,10 @@
 {
-  "campaign": "01",
+  "campaign": "FINAL_CLOSEOUT",
   "verdict": "BOOTSTRAP_PARTIAL",
   "integrationBranch": "rebuild/integration",
-  "delivery": "PUSHED",
+  "delivery": "LOCAL_CHANGES_AFTER_VERIFIED_REMOTE_CHECKPOINT",
   "septemberRecovery": "BLOCKED",
-  "productReconstruction": "ANALYSIS_ONLY",
+  "productReconstruction": "NOT_AUTHORIZED",
   "checks": {
     "backup": "PASS",
     "staticBaseline": "PASS",
@@ -28,16 +28,24 @@
     },
     "configLoad": "PASS",
     "customRoleDispatch": {
-      "status": "PARTIAL",
-      "explorer": "PASS",
-      "verifier": "PASS",
-      "otherFive": "NOT_RUN",
-      "note": "Two fresh Codex sessions used read-only commands; first ephemeral spawn failed and persisted retry succeeded."
+      "status": "PASS",
+      "mode": "read-only named-role identity and handoff smoke",
+      "roles": {
+        "explorer": "PASS",
+        "architect": "PASS",
+        "frontend": "PASS",
+        "systems": "PASS",
+        "workshop": "PASS",
+        "verifier": "PASS",
+        "security": "PASS"
+      },
+      "editingRoleWrites": "NOT_RUN",
+      "scope": "All five remaining roles sequentially loaded at e008332; explorer/verifier were validated previously. No class-specific privilege is assumed."
     },
     "nativeMxc": "BLOCKED",
     "fullCompiler": "BLOCKED",
     "browser": "BLOCKED",
-    "electron": "BLOCKED",
+    "electron": "NOT_RUN_OPTIONAL_LEGACY",
     "freshRemoteClone": {
       "status": "PASS",
       "sha": "4eb5d2c5709e3345599388fd807a28939412045f",
@@ -85,7 +93,7 @@
     "sandboxActual": "PASS",
     "browserContainment": "BLOCKED",
     "tc01Analysis": "PASS_CODE_REVIEW",
-    "w1APrepared": "WAITING_FOR_TC01_REVIEW_AND_INTEGRATION",
+    "w1APrepared": "NOT_AUTHORIZED",
     "freshCloneStatic": "PASS",
     "freshCloneFrontendUnit": {
       "status": "PASS",
@@ -94,9 +102,85 @@
       "skip": 0
     },
     "w0": "PASS",
-    "tc01Runtime": "BLOCKED_CONTAINMENT"
+    "tc01Runtime": "BLOCKED_CONTAINMENT",
+    "boundaryProbe": {
+      "status": "PASS",
+      "backend": "elevated",
+      "profiles": [
+        "campaign",
+        "campaign-review"
+      ],
+      "checks": [
+        "worker source read/write",
+        "shared Git readonly",
+        "controller readonly",
+        "private canary denied",
+        "synthetic environment key denied",
+        "external TCP denied",
+        "reviewer source readonly"
+      ],
+      "initialFailure": "shared Git ref write ALLOWED before common-directory readonly rule"
+    },
+    "externalEvidenceRegression": {
+      "status": "PASS",
+      "tests": 14,
+      "fail": 0,
+      "skipped": 0
+    },
+    "ci": {
+      "status": "PASS",
+      "remoteHead": "4eb5d2c5709e3345599388fd807a28939412045f",
+      "remoteWorkflow": "Repository static checks",
+      "remoteConclusion": "success",
+      "newHarnessStep": "LOCAL_ONLY"
+    },
+    "gitProtection": {
+      "mainProtected": true,
+      "integrationProtected": false,
+      "detail": "BLOCKED_HTTP_401",
+      "changes": "NOT_RUN_OWNER_APPROVAL_REQUIRED"
+    },
+    "appRuntime": "BLOCKED_ENVIRONMENT_NOT_PROVISIONED"
   },
-  "next": "Resolve TC-01 runtime containment and review/integrate its findings before binding W1-A to the resulting integration SHA.",
+  "next": "Owner approval for Windows Sandbox optional feature setup and restart if required; no product tasks until mandatory local web gates pass.",
   "remoteRef": "4eb5d2c5709e3345599388fd807a28939412045f",
-  "freshRemoteClone": "BLOCKED"
+  "freshRemoteClone": "BLOCKED",
+  "forgeTransferDirection": "NOT_APPROVED",
+  "journal": {
+    "J00-PRESERVE": {
+      "candidate": "a8247e20d8894f956824adb5a6cbb2622706841e",
+      "result": "532/532 restoration hashes matched",
+      "next": "Preserve original checkout and independent backup"
+    },
+    "J01-REMOTE": {
+      "candidate": "4eb5d2c5709e3345599388fd807a28939412045f",
+      "result": "Remote SHA verified; fresh clone 560 blobs matched, static PASS and frontend 239/239",
+      "next": "Publish later candidate only after exact-SHA approval"
+    },
+    "J02-MXC": {
+      "result": "MXC unsupported on Windows 10 build 19045; elevated actual shell smoke passed",
+      "next": "Keep coding-agent and app containment distinct"
+    },
+    "J03-ROLES": {
+      "candidate": "e008332a4c8fcfc47d10b282f90020030d614d4b",
+      "result": "Five remaining roles loaded; original clean state changed by orchestrator during concurrent read-only smoke",
+      "next": "Use one editor; do not attribute parent edits to read-only roles"
+    },
+    "J04-GIT-BOUNDARY": {
+      "result": "Initial synthetic shared-ref write allowed; explicit common-directory readonly made repeat probe PASS",
+      "next": "Revalidate absolute boundaries after checkout moves"
+    },
+    "J05-EVIDENCE": {
+      "result": "14 regression tests passed including approved plan/provenance/count rejection",
+      "next": "Only sign plans and evidence after independent observation"
+    },
+    "J06-RUNTIME": {
+      "result": "Windows Sandbox/VM/Docker absent, optional feature query unavailable, firmware virtualization True and RAM 7.9 GiB",
+      "next": "Owner approval to enable Windows Sandbox, then verify execution gates before app tests"
+    },
+    "J07-REVIEW": {
+      "result": "Independent read-only security review accepted narrow harness code/config; runtime readiness excluded",
+      "next": "Bind final test evidence to exact final local candidate"
+    }
+  }
 }

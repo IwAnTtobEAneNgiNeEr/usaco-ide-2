@@ -1,101 +1,94 @@
-# Báo cáo Campaign 00
+# Final harness closeout
 
-**BOOTSTRAP_PARTIAL · LOCAL_ONLY** · 03/12/2026, Asia/Bangkok.
+Ngày 03/12/2026, Asia/Bangkok. **BOOTSTRAP_PARTIAL**. Product reconstruction và triển khai TC-01 chưa được phép. ForgeTransfer là đề xuất chưa được owner duyệt.
 
-## Phạm vi và bảo toàn
+## Batch A và capability matrix
 
-Nguồn lịch sử frontend-latest-all tại 6af3ada657cff83d2cf9f4a3abe76d5f45f01766. Git origin đã đối chiếu với repository dự án. Báo cáo recovery và manifest 532 tệp ngày 02/12 xác nhận source tháng 9 vẫn thiếu. Mọi thay đổi ứng dụng trong commit baseline là bảy thay đổi tồn tại trước Campaign 00. Nhánh integration bắt đầu trên ancestry cục bộ.
-
-Backup ở thư mục USACO-IDE-Campaign00-2026-12-03 dưới LOCALAPPDATA của chủ máy, ngoài repo và các worktree. Windows ACL thừa kế, owner trùng người dùng hiện tại, không thấy quyền Allow cấp cho Everyone, Authenticated Users hoặc Users ở thư mục đó. Backup gồm bundle đầy đủ ref, HEAD/index/refs/reflog sẵn có, URL origin, patch staged và unstaged qua Git ở chế độ binary, cùng source copy. Thư mục cache, dependency, runtime, hồ sơ và credential không được sao chép. Inventory ignored source thấy hai thư mục node_modules và không thấy source ứng dụng bị bỏ qua.
-
-Khôi phục bằng clone bundle, checkout exact SHA, áp dụng patch và copy untracked. Git status khớp trạng thái gốc gồm 0 staged, 6 unstaged, 1 untracked. Đối chiếu lại bytes với bản sao để xử lý line ending của checkout. 532/532 SHA-256 trùng manifest recovery. SHA-256 của SHA256SUMS trong backup là e62ce565e52070ba205a45ee1d0957f885e54c698e7a6509e42a4dc0646718b1. Tệp restoration.json lưu kết quả. Bản thứ hai nên ở thiết bị hoặc kho mã hóa độc lập do owner duyệt. Backup hiện tại cùng ổ đĩa.
-
-Commit bảo toàn bảy tệp là a8247e20d8894f956824adb5a6cbb2622706841e. Diff đã review, bytes trước khi stage trùng backup, và từng đường dẫn staged được đối chiếu với allowlist.
-
-- backend/src/ai.js, backend/src/routes/ai.js, backend/src/settingsStore.js và backend/test/ai-fallback.test.js giữ fallback 429 và normalization đã có. Các phép mock chứng minh logic hẹp.
-- frontend/src/features/moment.js giữ rail khi mở bài có AC trong lịch sử. Kiểm tra tĩnh phát hiện rail dùng verdict lịch sử khi Truth Core phân biệt historical và current. Ghi vào W0/W3 để xác minh bằng E2E. Đây là risk của baseline bảo toàn.
-- desktop/package.json và desktop/package-lock.json giữ thay đổi format và dependency transitives. Electron chưa được smoke.
-
-## Capability audit
-
-| Hạng mục | Bằng chứng |
-| --- | --- |
-| Git, Node, npm, GCC | Git 2.52.0.windows.1, Node 24.17.0, npm 11.13.0, g++ 15.2.0 |
-| Browser và Electron | Chrome 158.0.8127.38, Edge 158.0.4370.45, Electron 31.7.7 hiện diện. Chưa mở app |
-| Codex và auth | CLI 0.173.0-alpha.4.1. Status báo ChatGPT login. CLI có app-server, exec, agents, sandbox và worktree. Model mặc định kế thừa subscription. Bundled catalog không xác nhận entitlement |
-| Cấu hình project | PASS qua startup probe dùng Codex home tổng hợp, buộc load project layer. Workspace-write, on-request, shell network disabled, MXC, high reasoning, tối đa bốn child, V1 depth một |
-| Agents và skills | 7 TOML đọc được, 4 skill được app-server nhận diện. Spawn từng named role trong cấu hình này NOT_RUN |
-| Actual MXC | BLOCKED. RPC báo ready nhưng chạy echo vô hại trong profile trả native MXC is unavailable on this executor |
-| Git hooks và CI | Không có hook repo active phát hiện qua core.hooksPath và thư mục hooks. CI tĩnh trên Ubuntu Node 24 |
-| Phiên hiện tại | Công cụ desktop của phiên bootstrap có toàn quyền filesystem và không có approval gate. Profile project chưa được dùng cho shell của phiên này. Native dispatch dùng quyền phiên cha, quy tắc read-only trong prompt là chỉ dẫn |
-
-Các profile phủ định một số đường dẫn credential đã biết. Profile workspace kế thừa quyền đọc ngoài workspace cho các đường dẫn khác. Bằng chứng quyền theo schema không thay cho thử thực thi. Phiên production worker vẫn bị chặn bởi MXC. Tài liệu hành vi Codex đã kiểm tra với [config](https://learn.chatgpt.com/docs/config-file/config-reference), [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) và [worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees).
-
-## Gate đã thực thi
-
-| Gate | Trạng thái | Kết quả |
+| Agent | Role loading và identity/handoff | Quyền đã kiểm tra |
 | --- | --- | --- |
-| Manifest và restore | PASS | 532/532 |
-| Checker repo baseline | PASS | 532 tệp, 361 cú pháp JavaScript, 14 JSON, 0 credential shape |
-| Frontend unit | PASS | 239 pass, 0 fail, 0 skip từ npm test --prefix frontend trong clone restore |
-| Backend AI fallback mock | PASS | 4 pass, 0 fail, 0 skip, data riêng, fetch mock |
-| Agent-status unit | PASS | 6 pass, 0 fail, 0 skip |
-| Harness fixture | PASS | 13 pass, 0 fail, 0 skip. Một lần đầu 10/11 do junction bị báo path mơ hồ; sửa đường xử lý Git directory entry và kiểm tra lại |
-| Desktop child smoke | PASS | Worker thật đổi đúng counter.txt ở repo synthetic. 1 fail khi tái hiện, 1 pass sau sửa và 1 pass ở verifier độc lập. Candidate 68077de4f86dcc13792c17cc908df8ef1ea705e8, exact-SHA local integration và local bare ref trùng |
-| Full compiler suite | BLOCKED | Wrapper MXC bắt buộc chưa có môi trường chạy đã xác minh |
-| Browser E2E, screenshot, Electron run | BLOCKED | Cùng blocker containment. Không dùng profile cá nhân, screenshot tĩnh hay browser mock làm bằng chứng |
-| Push, merge remote, fresh remote clone | NOT_RUN | Chưa có owner authorization |
+| explorer | PASS ở phiên mới trước closeout | Chỉ đọc trong smoke |
+| verifier | PASS ở phiên mới trước closeout | Chỉ đọc, kiểm tra độc lập SHA và bảy path |
+| architect | PASS, gọi một lần trong closeout | Chỉ đọc, báo invariant và identity |
+| frontend | PASS, gọi một lần trong closeout | Smoke chỉ đọc, sửa synthetic chưa thử qua named role |
+| systems | PASS, gọi một lần trong closeout | Smoke chỉ đọc, sửa synthetic chưa thử qua named role |
+| workshop | PASS, gọi một lần trong closeout | Smoke chỉ đọc, sửa synthetic chưa thử qua named role |
+| security | PASS, gọi một lần trong closeout | Kiểm tra độc lập trạng thái worktree |
 
-Các test synthetic dùng Git thật, worktree thật và node:test. Tập ca gồm sai SHA, cycle, scope chồng, rename, file untracked, file ignore, junction, path traversal, lịch sử ngoài scope, flags che status, skip/fail, receipt sai hoặc stale, secret tổng hợp, remote SHA sai và lỗi chỉ xuất hiện khi ghép hai nhánh. Commit candidate và fixture được kiểm tra độc lập. Production CLI đã chạy validate/ready và probe. Luồng end-to-end có commit và tích hợp được chạy bằng các guard dùng chung trên fixture. Chưa chạy điều phối W1-A trên repo thật.
+Năm role còn lại chạy nối tiếp trên worktree integration, branch rebuild/integration, SHA e008332a4c8fcfc47d10b282f90020030d614d4b. Trong lúc smoke chỉ đọc, orchestrator chỉnh source harness. Security quan sát đúng worktree từ sạch sang có thay đổi, SHA không đổi. Kết quả này xác nhận role loading và handoff trong read-only session. Quyền sửa của từng named role chưa được kiểm tra riêng. Profile quyền thuộc phiên cha, không tự thay đổi theo tên role.
 
-## Giới hạn và bàn giao
+## Ranh giới bảo mật và regression
 
-Receipt HMAC bảo vệ khỏi thay đổi sau khi ký với điều kiện private state chỉ do orchestrator nắm giữ. Verifier độc lập vẫn cần rà exact SHA, lệnh đã chạy, log, số đếm và môi trường trước khi chứng thực. Scope, inventory và bộ dò credential chỉ là kiểm tra định hướng, không cô lập process. Kiểm tra remote là đối chiếu ref và SHA, không cấp quyền push. Kế hoạch [reconstruction](RECONSTRUCTION_PLAN.md) ghi W0–W5 và provenance cho các tính năng. [START](START.md) ghi lệnh resume và định nghĩa trạng thái.
+Profile coding-agent vẫn là elevated. Shared Git common directory thực tế ở usaco-ide-2-latest/.git và integration controller được cấu hình chỉ đọc. Trong worktree worker, harness, .codex, .agents, .github và AGENTS.md chỉ đọc. Credential homes và private state bị deny. Khi di chuyển checkout, bắt buộc đối chiếu lại đường dẫn và chạy canary trước dispatch.
 
-Backup, clone kiểm chứng và bằng chứng runtime riêng nằm ngoài Git. Commit harness chỉ thêm cấu hình, skill, tài liệu và công cụ, cùng một mục điều hướng AGENTS.md. Git history và bảy thay đổi ở checkout gốc giữ nguyên. Nếu cần quay lại baseline, mở worktree mới từ a8247e2 thay vì ghi đè worktree đang có. Không push, merge remote hay thay đổi GitHub settings.
+Probe mới dùng repository/worktree tổng hợp và canary riêng. Lần đầu phát hiện metadataWrite ALLOWED. Sau khi áp dụng explicit readonly cho common directory tương đương, cả hai profile qua các phép thử. Worker đọc/ghi source ALLOWED. Ghi shared Git và controller EPERM. Đọc/ghi private credential/controller canary EPERM. Biến synthetic API key không được kế thừa. TCP external EACCES. Reviewer đọc source ALLOWED, ghi source EPERM. Thử write sử dụng nội dung sẵn có để tránh làm hỏng cả khi gate có lỗi. Không sửa protected refs thật.
 
-Khuyến nghị sau khi owner phê duyệt. Giữ GitHub CI tĩnh đã có, bổ sung harness fixture độc lập trong job Node 24 không sử dụng secret. Chỉ đặt required check sau khi job chạy thật trên PR thử nghiệm. Bảo vệ main và nhánh release bằng pull request, required checks, chặn force-push và chặn xóa. Browser, Electron và fresh-clone cần chứng cứ từ máy chạy có containment phù hợp.
+Git mutation chuyển sang orchestrator. Worker bàn giao source diff và base SHA. Orchestrator kiểm tra scope, stage đúng path, commit và tích hợp nối tiếp. Native tools trong phiên ngoài sandbox vẫn có quyền riêng, nên không coi prompt readonly là một sandbox. Profile vẫn cho phép một số reads ngoài workspace theo mặc định :workspace. Kết quả canary chỉ áp dụng cho các ranh giới đã thử.
 
-Thiết kế áp dụng checkpoint Git nhỏ và phản hồi có thể kiểm tra, dùng ràng buộc thực thi cho sai sót tái diễn. [OpenAI Harness Engineering](https://openai.com/index/harness-engineering/) · [Anthropic long-running harness](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents) · [Lauren Tan](https://ai.engineer/code/2026/talks/lauren-tan)
+External check hiện yêu cầu plan được ký trước execution, exact candidate SHA, approved argv, inventory cùng digest, expected test count, environment digest, worker/reviewer session khác nhau, executor và invocation. Evidence phải khớp plan, log bytes, exit 0 và một footer TAP duy nhất với số pass bằng số tests, không fail/skip/cancel/todo. Adapter chưa có inventory hoặc TAP được duyệt giữ BLOCKED. Private state bị khóa vào đúng thư mục đã deny. HMAC xác nhận tính nguyên vẹn sau phê duyệt. Sự thật của một log vẫn cần reviewer độc lập quan sát và kiểm tra.
 
-## Campaign 00.1 · 03/12/2026
+Regression synthetic đạt 14/14, 0 fail, 0 skip. Bao phủ scope/history, Windows paths và junction, metadata ẩn trong index, secret tổng hợp, evidence giả/stale, command/inventory/environment/session sai, log thiếu/summary trùng và hai nhánh pass riêng nhưng fail khi ghép. Kiểm tra sandbox native qua probe-codex PASS. Independent security reviewer đọc lại code/config và chấp nhận phạm vi hardening. Bằng chứng exact final SHA được ghi ở thư mục evidence riêng sau commit.
 
-**Verdict BOOTSTRAP_PARTIAL, LOCAL_ONLY.** HEAD đầu đợt 18ffa810266f882137ee451fa2345c9c1cce02e5, baseline sản phẩm a8247e20d8894f956824adb5a6cbb2622706841e. Git worktree integration đầu đợt sạch. Hai commit đã được đối chiếu parent, danh sách toàn bộ path thay đổi và quét heuristic trên toàn lịch sử giới thiệu. Remote origin/rebuild/integration chưa hiện diện.
+## Git governance và CI
 
-### Sandbox coding agent
+Remote checkpoint đã xác minh là 4eb5d2c5709e3345599388fd807a28939412045f trên origin/refs/heads/rebuild/integration. GitHub branch endpoint báo main protected và rebuild/integration unprotected. Chi tiết protection chưa đọc được vì GitHub CLI và protection REST trả HTTP 401. Không suy trạng thái chi tiết từ tài liệu cũ.
 
-Máy là Windows 10 Pro build 19045 x64, Codex CLI 0.173.0-alpha.4.1. Tài liệu chính thức nêu MXC được giới thiệu cho Windows 11 24H2/25H2 ở build 26100.9278/26200.9278. Một lần kiểm tra echo qua explicit MXC exit 1 với native MXC is unavailable on this executor. Elevated legacy được thử bằng profile campaign và lệnh echo exit 0. Cấu hình project đã chuyển sang windows.sandbox = elevated.
+Workflow tại checkpoint remote có push run completed/success cho Repository static checks. Candidate local bổ sung synthetic harness regression trong cùng job static. Vẫn contents: read, pinned official actions, persist-credentials false, job timeout 6 phút, không cài dependencies, không secret và không pull_request_target. PR code chạy trên runner GitHub với quyền read. Job mới chưa được publish hoặc chạy trên GitHub.
 
-Canary dùng dữ liệu tổng hợp trên profile campaign và campaign-review. Workspace read/write của worker ALLOWED. Ghi sang thư mục controller ngoài workspace EPERM. Đọc và ghi canary controller EPERM. Đọc review.key EPERM. Reviewer đọc workspace ALLOWED, ghi workspace EPERM và đọc controller EPERM. Kết nối trực tiếp 1.1.1.1:443 EACCES. Bind 127.0.0.1 trên cổng động ALLOWED. Child node synthetic không còn tồn tại sau khi foreground thoát. Kết quả này chứng minh các đường đã thử, chưa chứng minh mọi path, proxy hoặc resource limit.
+Owner cần duyệt settings sau khi new static job chạy thành công trên PR thử nghiệm. Payload đề xuất cho cả main và rebuild/integration nằm dưới đây. Bắt buộc PR, một approval độc lập, stale approvals invalidated, resolve conversations, admin enforcement, required static check, chặn force-push và xóa. Check integration/context phải được đối chiếu với run thật trước khi apply.
 
-Probe Codex sau đổi cấu hình xác nhận project layer, 7 file role và 4 skill. Một smoke có giới hạn 8 giây bị timeout; tăng timeout lên 30 giây, chạy lại PASS. Lệnh elevated trực tiếp cũng exit 0. Phiên Codex ephemeral đầu tiên không spawn explorer vì thread store thiếu rollout. Phiên mới có state spawn được explorer, báo branch và SHA đúng. Phiên thứ hai spawn named verifier trong read-only session, kiểm tra độc lập đúng SHA và đúng bảy path baseline. Năm role còn lại chưa thử runtime.
+~~~json
+{
+  "required_status_checks": {"strict": true, "contexts": ["static"]},
+  "enforce_admins": true,
+  "required_pull_request_reviews": {
+    "dismiss_stale_reviews": true,
+    "require_code_owner_reviews": false,
+    "required_approving_review_count": 1
+  },
+  "restrictions": null,
+  "required_conversation_resolution": true,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+~~~
 
-### App và compiler
+Đây là đề xuất review, chưa áp dụng settings và chưa được xác nhận quyền owner có thể thực hiện trên repository. Scope approval trước chỉ cho phép push exact checkpoint cũ.
 
-Frontend unit trên candidate integration trong elevated sandbox 239 PASS, 0 FAIL, 0 SKIP. Backend full suite, C++ Judge, browser E2E, Electron, asset response và screenshot vẫn BLOCKED. Elevated coding-agent sandbox chưa xác nhận giới hạn CPU/RAM/disk, data root, temp, port và profile cho app và compiler. Wrapper compiler theo tài liệu project chưa có trên máy. Không chạy C++ chưa tin cậy hoặc server.
+## Batch B và trạng thái runtime
 
-### Thứ tự Campaign 01 và publication
+| Lớp kiểm tra | Trạng thái và bằng chứng |
+| --- | --- |
+| Coding-agent sandbox | PASS trong phạm vi canary elevated ở trên |
+| App development/test isolation | BLOCKED, chưa có môi trường guest được xác minh |
+| Untrusted C++ containment | BLOCKED, chưa có kiểm chứng CPU/RAM/time/output/disk và filesystem/network cho job |
+| Future public hosted Judge | NOT_RUN, ngoài phạm vi |
+| Full backend/compiler tests | BLOCKED |
+| App HTTP, CSS/JS/fonts response và console | BLOCKED |
+| Browser E2E và screenshots quan sát | BLOCKED |
+| Electron | NOT_RUN, legacy tùy chọn |
+| Frontend unit từ remote clone trước closeout | PASS 239/239, không fail/skip |
+| Repository static của candidate harness | Kiểm tra trên exact final candidate trước bàn giao |
 
-Hợp đồng TC-01 đặt điều kiện mở Xưởng theo current full-suite AC trước W1-A. Luồng cần tái hiện là full AC → sửa source → STALE → reload/restart → Workshop eligibility. Backend và frontend phải thống nhất, origin direct-input vẫn hoạt động. TC-01 chưa thực thi vì gate compiler/browser chưa mở.
+Máy Windows 10 Pro build 19045, RAM 7.9 GiB. CPU báo virtualization firmware, VM monitor và SLAT True. WindowsSandbox.exe, Docker, VirtualBox và VMware CLI không hiện diện ở các vị trí tiêu chuẩn. Không thấy service VM được truy vấn. Query optional features không thực hiện được từ executor hiện tại, không thay đổi hệ thống. WSL trước đó chỉ trả help/error khi liệt kê distro. Không có guest đang sẵn sàng để chạy app hoặc compiler. MXC không được retry.
 
-Candidate local chỉ công bố sau review SHA cuối, inventory source và scan toàn dải commit. Đích đề xuất là origin ref refs/heads/rebuild/integration. Chờ quyền push cụ thể từ owner. Sau quyền push cần git ls-remote bằng exact SHA, clone tươi vào thư mục độc lập, cài từ lockfile và chạy các check được containment hỗ trợ. Backup ngoài Git hiện cùng ổ đĩa; đề nghị bản thứ hai trên thiết bị hoặc kho mã hóa độc lập, loại private controller state và credential.
+Windows Sandbox là lựa chọn nhỏ nhất phù hợp với các khả năng đã phát hiện. Cần owner duyệt enable optional feature và restart nếu Windows yêu cầu. Lệnh hệ thống được đề xuất, chưa chạy, là PowerShell Administrator với Enable-WindowsOptionalFeature -FeatureName Containers-DisposableClientVM -All -Online. Sau khi setup cần xác minh guest khởi động, source host read-only, network/clipboard/device sharing tắt, runtime/temp/data/browser profiles chỉ ở guest, job/process tree termination và resource limits phù hợp. Chỉ cấu hình MemoryInMB không đủ giới hạn disk/CPU cho từng submission. Source và dependencies phải được review/hash rồi chuyển qua mapping chỉ đọc. Output export phải ở vùng owned, không được thực thi như host command.
 
-Nguồn compatibility và fallback: [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox). Hai báo cáo lỗi được đối chiếu như kịch bản cần thử, không suy thành nguyên nhân trên máy này: [#56333](https://github.com/openai/codex/issues/56333), [#61268](https://github.com/openai/codex/issues/61268).
+Nếu Windows Sandbox không khởi động, chọn một Linux VM dùng đĩa guest giới hạn, network tắt, source mapping read-only và reset runtime giữa job. Cài hypervisor hay sửa permissions cần owner approval riêng. Không thay đổi hệ thống trong closeout này. Mỗi gate runtime còn thiếu giữ BLOCKED.
 
-## Campaign 01 initial analysis · 03/12/2026
+Tham khảo [Microsoft Windows Sandbox install](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install), [WSB configuration](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-configure-using-wsb-file) và [Codex permissions](https://learn.chatgpt.com/docs/permissions).
 
-W0 preservation gate reviewed against local history. Original checkout remains at 6af3ada with seven original changes byte-identical to its opening manifest. Integration includes those changes in a8247e2. Product files have no later modifications through candidate 4eb5d2c. Current elevated canaries prove coding-agent filesystem and network controls for the exact tested paths. Application and compiler containment remain unverified, so TC-01 runtime reproduction remains NOT_RUN.
+## Preservation và Engineering Journal
 
-TC-01 code analysis confirms a likely eligibility mismatch. applicationProjectStore reads historical meta.lastVerdict, while judgeState builds current eligibility using the current fingerprint and immutable attempts. The Workshop picker also includes historical lastVerdict and legacy solved status. This is a code-level risk, not a reproduced defect. The contract records source paths, negative evidence classes and direct-input preservation. W1-A remains behind the TC-01 review and integration dependency.
+Nguồn gốc ban đầu 6af3ada657cff83d2cf9f4a3abe76d5f45f01766. Commit a8247e20d8894f956824adb5a6cbb2622706841e bảo toàn đúng bảy thay đổi sản phẩm. Backup đã clone/restore với 532/532 hash khớp. SHA256SUMS backup có hash e62ce565e52070ba205a45ee1d0957f885e54c698e7a6509e42a4dc0646718b1. Bản source, bundle, patch staged/unstaged và metadata nằm ngoài Git tại LOCALAPPDATA/USACO-IDE-Campaign00-2026-12-03.
 
-Remote publication attempt for the authorized candidate 4eb5d2c5709e3345599388fd807a28939412045f is waiting in Git Credential Manager. A concurrent authenticated ls-remote confirms refs/heads/rebuild/integration is absent. No remote SHA exists yet and no fresh remote clone was possible. Existing local bundle clone validated 560 tracked files and passed repository static checks, which does not satisfy remote-clone proof. Resume the waiting push only after the owner completes Git Credential Manager authentication in the active session. Do not substitute another credential source.
+Fresh remote clone checkpoint 4eb5d2c có đủ 560 Git blobs, 0 missing/extra/mismatch, 24 CSS và 36 fonts. Hai mươi working-tree files khác line ending nhưng blob SHA-256 khớp. Chỉ static inventory được chứng minh; asset response từ web server vẫn BLOCKED. Runtime/compiler chứa dữ liệu không được đưa vào Git. Original worktree và bảy thay đổi được giữ nguyên.
 
-## Campaign 01 W0 and remote publication · 03/12/2026
+Journal nằm trong object journal của STATUS.json, key J00–J07 là stable event IDs. Cập nhật cùng ID thay thế kết quả cũ, tránh event trùng. Mỗi entry có kết quả, SHA khi áp dụng, và next action. Journal ghi backup/remote, MXC fail/elevated pass, role smoke, metadataWrite failure và sửa readonly, evidence regression, runtime blocker và review. Raw logs, session history, canary và key ở evidence private ngoài Git. Khi resume đọc trạng thái Git thật trước khi tin PASS cũ.
 
-Owner approved push of 4eb5d2c5709e3345599388fd807a28939412045f to origin/refs/heads/rebuild/integration. Push succeeded. git ls-remote returned that exact SHA.
+Cần independent encrypted backup trên thiết bị hoặc storage khác. Chưa có owner authorization để upload, không đưa private state/review key/credentials vào bản export. Local bundle là checkpoint trên cùng ổ đĩa.
 
-Fresh remote clone: C:/Users/Dell/Documents/Codex/2026-11-28/clo/usaco-ide-2-rebuild-remote-2026-12-03. HEAD matched the remote SHA. Inventory contained 560 tracked paths, with 0 missing or extra paths. All 560 Git blobs matched candidate mode, object ID, SHA-256 and byte length. Twenty working-tree files had line-ending byte differences after checkout, while Git blob identities matched. Static repository check passed with 560 files, 365 JavaScript syntax checks, 21 JSON files and 0 detected credential shapes. The frontend suite ran in the elevated workspace sandbox and passed 239/239 with 0 failures, skips, cancellations or todo.
+## Kết luận bàn giao
 
-W0 preservation PASS. Seven preserved product changes match the preservation commit. The remote clone includes all tracked source and static assets. Static integrity confirms exact repository blobs. The frontend suite confirms the clone runs without local dependency installation. Application package installation, actual served CSS/JS/font response checks, browser screenshots, Electron and compiler remain blocked or not run because their application process containment gates have not been established.
+Các thay đổi closeout chỉ chạm harness, CI, role instructions và tài liệu governance. Product behavior, CSS, application architecture và TC-01 implementation chưa thay đổi. Bảy fixes vẫn ở baseline. Worktree tạm được giữ lại để review. Rollback bằng worktree mới từ checkpoint đã xác minh, giữ history hiện tại.
 
-TC-01 analysis remains code review only. Source edit, STALE projection, restart and Workshop eligibility still require isolated Judge execution and are NOT_RUN. W1-A is not bound or dispatched because its explicit dependency is TC-01 review and integration. Its base must be assigned only after that dependency advances the integration branch.
+READY_FOR_RECONSTRUCTION chưa đạt vì mandatory local web development/runtime gates còn BLOCKED. Việc cần owner thực hiện nhỏ nhất là duyệt bật Windows Sandbox. Exact local publication candidate và kết quả test cuối được trả trong handoff cùng manifest evidence; push candidate đó cần approval mới.

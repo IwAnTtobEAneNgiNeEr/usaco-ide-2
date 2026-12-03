@@ -39,6 +39,8 @@ function checkedPath(rel) {
 }
 
 function privateDir(dir) {
+  const approved = path.join(process.env.LOCALAPPDATA || "", "USACO-IDE-Campaign00-2026-12-03");
+  g.allowed(path.resolve(dir) === approved, "Controller state must use the sandbox-denied location");
   g.allowed(path.isAbsolute(dir) && fs.realpathSync(dir) === path.resolve(dir), "Private state must be an existing canonical directory");
   const relative = path.relative(dir, root);
   const workerRelative = path.relative(dir, workers);
@@ -147,12 +149,9 @@ function main([cmd, ...args]) {
     g.checkPath(dir, log);
     const file = path.join(dir, log);
     g.allowed(fs.statSync(file).size > 0 && fs.statSync(file).size <= 8 * 1024 * 1024, "Invalid external evidence size");
-    const outputSha256 = g.digest(fs.readFileSync(file));
-    g.allowed(external.id === id && external.candidate === candidate && external.reviewer === task.reviewer &&
-      external.status === "PASS" && external.exit === 0 && external.outputSha256 === outputSha256 &&
-      typeof external.command === "string" && external.command.trim() && typeof external.environment === "string" && external.environment.trim(),
-      "Missing, stale or failed external check evidence");
-    return {id,status:"PASS",exit:0,outputSha256};
+    const plan = read(path.join(dir, task.id + "." + candidate + "." + id + ".plan.json"));
+    return g.verifyExternalCheck(external, plan, fs.readFileSync(file),
+      {id, candidate, reviewer:task.reviewer}, signer);
   };
   const receiptPath = receiptFile(dir, task.id, inspected.candidate);
   if (cmd === "review") {

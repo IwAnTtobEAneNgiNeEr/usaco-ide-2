@@ -8,7 +8,7 @@ Static check (no app import, compiler, tests or network): node scripts/verify-re
 
 For local task handoff, node scripts/agent-status.cjs reports registered worktrees, tracked/untracked changes and stash count without staging, committing or fetching. Use --details only locally when paths are needed; review output before sharing. An unreadable worktree is UNKNOWN, ignored files are not listed, and local remote-tracking data is not a live GitHub check. See ../agent-work/START.md.
 
-## Borrowed Windows: verified MXC only
+## Application execution containment
 
 Let KIT be the existing usaco-audit-kit directory. The isolated governance source is KIT/runs/governance-001/app. Use the existing portable PowerShell 7 executable or a working pwsh; the wrapper sets process-only paths and reuses Node/GCC/backend dependencies.
 
@@ -24,7 +24,7 @@ pwsh -NoProfile -File "$KIT/runs/governance-001/scripts/exec-mxc.ps1" -Task serv
 
 Set $KIT manually to the existing kit location; these are development validation wrappers, not an unattended audit. Server runs foreground on 127.0.0.1:15070 with Companion disabled. Data is new campaign user-data; suite runs use distinct test-data roots. Stop only the known owned process using scripts/stop-server.ps1 after verifying its parent/path. Do not stop another listener or widen permissions. No authentication or existing user profile is copied.
 
-Do not execute npm test, student binaries or the backend directly on the borrowed host. In any new environment revalidate the sandbox before compiler tests. Failed MXC or missing compiler is a blocker, never a reason to skip and report PASS.
+Do not execute compiler tests, student binaries or the backend directly on the borrowed host. MXC commands above are historical options. Windows Sandbox or an isolated Linux VM may replace that implementation after actual containment validation and required owner approval for system changes. Coding-agent elevated isolation alone does not satisfy application, compiler or hosted-Judge containment. Failed execution or a missing compiler remains a blocker.
 
 ## Regression and browser evidence
 
@@ -34,7 +34,7 @@ Use a new profile with synthetic data for browser checks. Required affected flow
 
 ### Xưởng visual E2E preflight
 
-`frontend/test/e2e/xuong-visual-e2e.cjs` drives a real local server and captures screenshots. Before running it, verify the appropriate containment for the environment, the server process and its owned synthetic USER_DATA_ROOT. On borrowed Windows use the verified MXC wrapper; a loopback URL or a separate browser profile alone is not OS isolation. Create two **new, empty, owned writable directories outside source** only after containment preflight succeeds: one for screenshots and one for the browser profile. Keep both outside Git and never use a personal profile.
+`frontend/test/e2e/xuong-visual-e2e.cjs` drives a real local server and captures screenshots. Before running it, verify the appropriate containment for the environment, the server process and its owned synthetic USER_DATA_ROOT. On borrowed Windows use a verified application execution environment; a loopback URL or a separate browser profile alone does not supply OS isolation. Create two **new, empty, owned writable directories outside source** only after containment preflight succeeds: one for screenshots and one for the browser profile. Keep both outside Git and never use a personal profile.
 
 In the contained child, explicitly set `USACO_E2E_BASE_URL` to the verified owned server's `http://127.0.0.1:<port>`, `USACO_E2E_OUTPUT_DIR` and `USACO_E2E_PROFILE_DIR` to those distinct directories, `USACO_E2E_CHROME_PATH` to the local browser executable, and `USACO_E2E_PUPPETEER_PATH` to a trusted audited `puppeteer-core` package directory. Use absolute paths. Then run `node frontend/test/e2e/xuong-visual-e2e.cjs` from the project root. Missing or unsafe configuration fails before loading Puppeteer. No global install, disabled browser sandbox or automatic source-tree evidence directory is used.
 
@@ -46,4 +46,4 @@ Before a data/schema change: stop the owned server, copy the entire owned USER_D
 
 Campaign rollback needs no data migration: stop owned processes, retain the governance directory unchanged, and start a NEW disposable copy from the protected Truth Core baseline. Verify its manifest. Keep both copies until the owner reviews; do not delete or overwrite them. For established Git ancestry, revert reviewed commits on a new branch; do not reset/force-push shared history.
 
-On resumption, read AGENTS.md, latest source/changed-file manifests and regression evidence; verify protected baselines, current tooling/MXC and owned paths. Re-run only checks justified by new changes. Record unverified platforms, manual steps and outstanding security/dependency work. The scripts/analyze-events.js legacy tool reads repository data directly; do not run it on participant data without a separately authorized owned copy.
+On resumption, read AGENTS.md, latest source/changed-file manifests and regression evidence; verify protected baselines, current tooling/execution containment and owned paths. Re-run only checks justified by new changes. Record unverified platforms, manual steps and outstanding security/dependency work. The scripts/analyze-events.js legacy tool reads repository data directly; do not run it on participant data without a separately authorized owned copy.

@@ -289,6 +289,51 @@ function executeCheck(root, id, options) {
   return check(root, id);
 }
 
+
+function verifyExternalCheck(external, plan, log, expected, key) {
+  allowed(plan?.body && plan.mac === signed(plan.body, key).mac, "Unapproved check plan");
+  const approved = plan.body;
+  for (const [name, value] of Object.entries(expected)) {
+    allowed(external?.[name] === value && approved[name] === value, "Stale check identity");
+  }
+  const exact = value => JSON.stringify(value);
+  allowed(Array.isArray(approved.command) && approved.command.length > 0 &&
+    approved.command.every(v => typeof v === "string" && v.length > 0) &&
+    Array.isArray(approved.inventory) && approved.inventory.length > 0 &&
+    approved.inventory.every(v => typeof v === "string" && v.length > 0) &&
+    new Set(approved.inventory).size === approved.inventory.length &&
+    approved.inventorySha256 === digest(exact(approved.inventory)) &&
+    oid.test(approved.environmentSha256) &&
+    typeof approved.workerSession === "string" && approved.workerSession.length > 0 &&
+    typeof approved.reviewerSession === "string" && approved.reviewerSession.length > 0 &&
+    approved.workerSession !== approved.reviewerSession &&
+    typeof approved.executor === "string" && approved.executor.length > 0 &&
+    typeof approved.invocationId === "string" && approved.invocationId.length > 0,
+    "Incomplete execution plan or independent review identity");
+  for (const field of ["command", "inventory", "inventorySha256", "environmentSha256",
+    "workerSession", "reviewerSession", "executor", "invocationId"]) {
+    allowed(exact(external[field]) === exact(approved[field]), "Unapproved execution provenance");
+  }
+  allowed(Buffer.isBuffer(log) && log.length > 0 && log.length <= 8 * 1024 * 1024 &&
+    external.outputSha256 === digest(log) && external.exit === 0 && external.status === "PASS",
+    "Missing or failed execution log");
+  allowed(Number.isInteger(approved.expectedTests) && approved.expectedTests > 0 &&
+    approved.format === "tap", "Check requires an approved TAP adapter");
+  const text = log.toString("utf8");
+  const counts = {};
+  for (const name of ["tests", "pass", "fail", "skipped", "cancelled", "todo"]) {
+    const matches = [...text.matchAll(new RegExp("^# " + name + " (\\d+)\\r?$", "gm"))];
+    allowed(matches.length === 1, "Missing or ambiguous TAP summary");
+    counts[name] = Number(matches[0][1]);
+  }
+  allowed(exact(external.counts) === exact(counts) &&
+    counts.tests === approved.expectedTests && counts.pass === counts.tests &&
+    ["fail", "skipped", "cancelled", "todo"].every(name => counts[name] === 0),
+    "Failed, skipped or changed test inventory");
+  return {id: expected.id, status:"PASS", exit:0, outputSha256:external.outputSha256,
+    planSha256:digest(exact(plan.body)), counts};
+}
+
 function integrationCheck(root, base, candidate, receipts, checks, options) {
   allowed(samePath(root, gitRoot(root)) && head(root) === candidate && candidate !== base, "Wrong integration candidate");
   requireClean(root);
@@ -315,4 +360,4 @@ function integrationCheck(root, base, candidate, receipts, checks, options) {
 
 module.exports = { ORIGIN, PRESERVED, SHA, allowed, digest, normalize, checkPath, git, head, gitRoot, branch,
   validate, inventory, assertBase, inspectTask, scanIntroduced, requireClean, requireRemote, check,
-  signed, verifyReceipt, review, integrationCheck };
+  signed, verifyReceipt, verifyExternalCheck, review, integrationCheck };

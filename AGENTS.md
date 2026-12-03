@@ -2,7 +2,7 @@
 
 ## Campaign 00 harness
 - On rebuild/integration, start with [harness/START.md](harness/START.md); verify actual state before resuming.
-- Campaign 00 stops at harness validation. Start reconstruction only with owner authorization. Preserve the local baseline and use the scope and review gates for editing worktrees.
+- Final closeout supersedes earlier Campaign 01 authorization. Product reconstruction and ForgeTransfer direction await explicit owner approval. Preserve the local baseline and use the scope and review gates for editing worktrees.
 
 ## Authority and scope
 - The original campaign source was ZIP-derived; this checkout has Git ancestry that must be checked against its actual remote and base. Do not invent history for the ZIP or treat it as the latest implementation.
@@ -16,7 +16,7 @@
 - Dependency setup on a trusted environment: npm ci --prefix backend --ignore-scripts. It changes node_modules; do not repeat it when working dependencies already exist.
 - Safe static entry: node scripts/verify-repository.cjs (or npm run check:repo). It parses syntax/JSON and checks repository hygiene, without importing application modules, running tests, compiling C++, installing packages or accessing network.
 - Runtime entry: npm start. Before starting, set USACO_IDE_USER_DATA_DIR to a new owned directory, USACO_IDE_HOST=127.0.0.1 and USACO_COMPANION_PORT=0. A fresh data root still does not isolate C++ from the OS.
-- npm test runs the full compiler suite. On the borrowed Windows setup, run it only through the existing verified MXC wrapper. See operations/development.md for exact campaign wrapper commands and test groups. Create the sandbox-selected TEMP only after containment validation. Fail closed if MXC fails; no elevated/unelevated/full-access fallback.
+- npm test runs the compiler suite. The coding-agent elevated sandbox is validated separately. Run application/compiler checks only in an execution environment with independently verified filesystem/network isolation, resource limits and owned runtime. The historical MXC wrapper is one option. Existing local runtime gates remain BLOCKED. See docs/operations/development.md.
 
 ## Truth Core invariants
 - Current AC requires a full-suite accepted immutable attempt whose complete judge fingerprint matches current inputs. Source, trusted test contents/order, checker, toolchain/flags, limits and file I/O all matter.
@@ -34,13 +34,13 @@
 - Critical changes also need real browser E2E with a fresh profile and synthetic data: AC -> edit -> STALE -> WA, CE reload/restart, AI candidates excluded, Stop/import where relevant. Record actual counts, failures and retries.
 - No credentials, private data, profiles, caches, node_modules, generated binaries or raw runtime evidence in Git/delivery. .gitignore does not remove already tracked data; inspect the actual index when Git is available. Heuristic scanning is not proof of absence.
 - Never commit generated user data from tests. Explicitly own and check the resolved USER_DATA_ROOT; environment variables can override the test helper's default isolation.
-- Keep the MXC child view of source, launcher scripts, browser commands and configuration read-only. Writable runtime/evidence must never be evaluated as host commands. The governance wrapper grants writes only to owned runtime/temp/test-data/user-data/evidence/validation and denies credential homes; recheck these boundaries after any profile change.
+- Keep the application execution child view of source, launcher scripts, browser commands and configuration read-only. Writable runtime/evidence must never be evaluated as host commands. A verified execution environment must grant writes only to owned runtime/temp/test-data/user-data/evidence/validation and deny credential homes; recheck these boundaries after any profile change.
 - No web migration, authentication, deployment, database or framework rewrite without a separate task. Do not claim local Judge execution is safe for hosted/multi-user use.
 
 ## Permission boundaries and handoff
 - Stay within the task-owned copy. Do not edit the original ZIP, protected baselines, personal profiles, credentials, global config, ACLs, Windows policies, registry, firewall or permanent PATH.
 - No destructive cleanup. Inventory and propose recoverable quarantine first. Never stop an unrecognized process.
 - Remote creation, push, settings/visibility changes, merge, release, history rewrite and deletion need specific owner approval. A repository URL or local test success is not that approval.
-- For an authorized implementation, create logical local commits on established ancestry after reviewing the exact staged paths. Preserve unrelated work and record unfinished checks; if identity, ownership, safety or ancestry is unresolved, report the blocker instead of inventing a commit. A local commit is not an off-machine backup.
+- For an authorized implementation, the orchestrator creates local commits after worker handoff and review of the exact staged paths. Workers cannot write shared Git metadata or publish. Preserve unrelated work and record unfinished checks; if identity, ownership, safety or ancestry is unresolved, report the blocker instead of inventing a commit. A local commit is not an off-machine backup.
 - If Git history/auth is uncertain, stop at reconciliation; do not initialize fabricated ancestry. Never copy existing user credentials. Let the owner authenticate manually if needed.
 - Handoff: source identity and before/after SHA-256, exact changed files, commands/environment, pass/fail/skip counts and evidence paths, risks/blockers, rollback, and next task. State separately whether work is uncommitted, committed locally, pushed or in a PR; do not imply a remote result that was not verified.

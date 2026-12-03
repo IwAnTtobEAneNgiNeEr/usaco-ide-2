@@ -2,7 +2,7 @@
 
 Local C++ practice IDE: Express backend, vanilla JavaScript frontend, file-based workspace and g++ Judge. This branch includes the Truth Core fixes verified before the 2026-10-17 governance campaign. The campaign originally received an extracted ZIP; the current Git checkout and its remote have observable history, but that does not invent ancestry for the ZIP. Recheck the actual branch and commit before work.
 
-**Local use only.** C++ runs with the server process's OS permissions. Temporary work directories, output caps and application checks do not supply hosted isolation, memory quotas or disk quotas. Use the verified MXC environment on the borrowed Windows machine. Do not expose the service to LAN/Internet.
+**Local use only.** C++ runs with the server process's OS permissions. Temporary work directories, output caps and application checks do not supply hosted isolation, memory quotas or disk quotas. Use a separately verified application execution environment on the borrowed Windows machine. Current local runtime gates are BLOCKED; see harness/BOOTSTRAP_REPORT.md. Do not expose the service to LAN/Internet.
 
 ## Quickstart
 
@@ -22,7 +22,7 @@ npm start
 
 Default UI: http://127.0.0.1:5050. AI is optional. Configure it manually only if authorized; prompts can send source/problem material to the selected provider. Never commit API settings or copy a personal browser profile. See [AI configuration](docs/AIConfiguration.md).
 
-On the borrowed Windows machine, **do not run the server/compiler directly using the quickstart**. Reuse the kit MXC wrapper and isolated runtime described in [development and tests](docs/operations/development.md). The wrapper reuses existing dependencies instead of reinstalling them.
+On the borrowed Windows machine, **do not run the server/compiler directly using the quickstart**. Follow the verified execution requirements in [development and tests](docs/operations/development.md). Historical kit commands apply only where that kit and containment have been verified.
 
 ## Develop safely
 

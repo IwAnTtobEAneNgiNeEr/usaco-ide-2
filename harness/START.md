@@ -1,6 +1,6 @@
 # Campaign 00 và bàn giao
 
-Mở worktree usaco-ide-2-rebuild trên rebuild/integration. Đọc [trạng thái](STATUS.json), [báo cáo](BOOTSTRAP_REPORT.md), [kế hoạch](RECONSTRUCTION_PLAN.md), [AGENTS.md](../AGENTS.md) và [hướng dẫn môi trường](../docs/operations/development.md). Bản tháng 9 vẫn thiếu source. Mục tiêu từ Campaign 01 là tái thiết theo yêu cầu đã duyệt với provenance riêng.
+Mở worktree usaco-ide-2-rebuild trên rebuild/integration. Đọc [trạng thái](STATUS.json), [báo cáo](BOOTSTRAP_REPORT.md), [kế hoạch](RECONSTRUCTION_PLAN.md), [AGENTS.md](../AGENTS.md) và [hướng dẫn môi trường](../docs/operations/development.md). Final closeout hiện là phạm vi được phép. Product reconstruction, TC-01 implementation và hướng ForgeTransfer chờ owner duyệt riêng.
 
 ## Kiểm tra trước khi bắt đầu
 
@@ -14,6 +14,7 @@ node harness/scripts/campaign.cjs validate
 node harness/scripts/campaign.cjs ready
 node harness/scripts/probe-codex.cjs
 node harness/scripts/probe-codex.cjs --sandbox-smoke
+node harness/scripts/probe-boundaries.cjs
 ~~~
 
 Trên Windows 10 build 19045, MXC hiện BLOCKED. Profile elevated của Codex đã chạy lệnh thật và qua các canary đọc/ghi, network, review key và process cleanup. Điều này chưa xác nhận containment cho backend Judge, C++ hoặc browser/Electron. Các gate đó còn BLOCKED đến khi có wrapper và resource limit được chứng minh. Đọc [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [cấu hình](https://learn.chatgpt.com/docs/config-file/config-reference) và [worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees).
@@ -38,11 +39,11 @@ Set-Location -LiteralPath $worker
 node $controller inspect $contract $worker
 ~~~
 
-Khi dispatch, chuyển nội dung bound contract chỉ đọc qua prompt, không cấp quyền đọc thư mục riêng. Controller nằm trên integration. Worker khởi đầu từ exact base của integration. Ghi nhận branch, base, SHA ứng viên và scope qua inspect từ cwd thực tế. Checkout cần sạch trước review. Không cài dependency hoặc lưu runtime trong worker worktree. Chạy app/compilers, nếu được phép, trong wrapper đã kiểm chứng với data, temp, process, port và profile riêng. Worker chỉ commit các đường dẫn được duyệt. Không tự phê duyệt.
+Khi dispatch, chuyển nội dung bound contract chỉ đọc qua prompt, không cấp quyền đọc thư mục riêng. Controller nằm trên integration. Worker khởi đầu từ exact base của integration. Ghi nhận branch, base, SHA ứng viên và scope qua inspect từ cwd thực tế. Checkout cần sạch trước review. Không cài dependency hoặc lưu runtime trong worker worktree. Chạy app/compilers, nếu được phép, trong wrapper đã kiểm chứng với data, temp, process, port và profile riêng. Worker bàn giao source diff và base SHA. Orchestrator kiểm scope rồi stage/commit các đường dẫn được duyệt; chỉ orchestrator được sửa Git metadata. Worker không tự phê duyệt.
 
 ## Review và tích hợp
 
-Verifier nộp attestation có bốn trường reviewer, candidate, accepted, notes cho orchestrator. Orchestrator kiểm tra độc lập nội dung trước khi lưu là TC-01.attestation.json trong thư mục riêng. Các gate thực thi bên ngoài cần cặp TC-01.<candidate>.<check>.log và TC-01.<candidate>.<check>.evidence.json. JSON ghi id, candidate, reviewer, status, exit, outputSha256, command, environment. Verifier phải rà log, số test và điều kiện không skip trước khi ghi PASS. Hash ràng buộc bytes. Danh tính reviewer và nguồn gốc log vẫn phụ thuộc tách quyền và kiểm tra độc lập.
+Verifier nộp attestation có bốn trường reviewer, candidate, accepted, notes cho orchestrator. Orchestrator kiểm tra độc lập nội dung trước khi lưu là TC-01.attestation.json trong thư mục riêng. Mỗi external check cần plan đã được orchestrator ký trước execution, log TAP thật và evidence cho exact candidate. Tên file dùng TC-01.<candidate>.<check> với đuôi .plan.json, .log, .evidence.json. Plan body chứa id, candidate, reviewer, command dạng argv, inventory, inventorySha256, expectedTests, format tap, environmentSha256, workerSession, reviewerSession, executor và invocationId. Evidence lặp đúng những trường đó và thêm status, exit, outputSha256, counts. Counts có tests, pass, fail, skipped, cancelled, todo. Command/inventory/môi trường phải được reviewer kiểm tra trước khi ký plan. Adapter chưa cung cấp TAP hoặc inventory được duyệt phải giữ BLOCKED. HMAC xác thực plan và receipt; việc log có thực thi đúng vẫn cần reviewer quan sát độc lập trong môi trường đã kiểm chứng.
 
 ~~~powershell
 # Từ cwd worker, sau khi dừng agent chỉnh sửa
@@ -74,10 +75,18 @@ Theo [skill tái lập release](../.agents/skills/release-reproduce/SKILL.md) đ
 
 [TC-01](tasks/TC-01.json) điều tra full AC → chỉnh source → STALE → reload/restart → quyền mở Xưởng. W1-A phụ thuộc TC-01. Trước khi chạy TC-01, xác minh containment của C++ Judge và browser cùng data root, temp, profile và port riêng. Nếu chưa có, giữ các check này BLOCKED và chưa dispatch product worker.
 
-## Lệnh mở Campaign 01
+## Lệnh mở công việc sau closeout
 
 Sau khi owner cấp quyền Campaign 01 và mở khóa containment, chạy từ worktree integration.
 
 ~~~powershell
-codex -C (Get-Location).Path "Đọc harness/START.md và harness/STATUS.json. Xác minh lại W0 và containment, sau đó chỉ chuẩn bị W1-A nếu các gate mở."
+codex -C (Get-Location).Path "Đọc harness/START.md và harness/STATUS.json. Xác minh lại W0 và containment, kiểm tra owner đã duyệt product reconstruction, sau đó chỉ chuẩn bị TC-01 nếu mọi gate cần thiết đã mở."
 ~~~
+
+## Security boundary và Engineering Journal
+
+Từ closeout, worker chỉ sửa source trong assigned worktree. Git common directory thực tế và integration controller được cấu hình chỉ đọc. Khi chuyển máy hoặc vị trí repo, xác nhận lại hai đường dẫn tuyệt đối trong .codex/config.toml trước dispatch và chạy probe-boundaries. Probe dùng common directory synthetic tương đương để kiểm tra denied writes, không sửa ref thật. Không dùng profile này cho privileged Git operations. Orchestrator chạy Git từ control context đã biết, scope trước khi stage và commit. Private state bắt buộc ở vị trí đã deny trong config. Các quyền này bảo vệ shell children. Native tools hoặc phiên ngoài sandbox vẫn cần giới hạn riêng và không được coi đã cô lập.
+
+Engineering Journal dùng object journal trong STATUS.json, key là event ID ổn định. Cập nhật cùng key khi có retry hoặc kết quả mới, không append event trùng. Mỗi event chỉ ghi decision, candidate/base, kết quả có số đếm, sanitized evidence reference và next action. Dùng BOOTSTRAP_REPORT.md cho diễn giải. Khi resume kiểm tra trạng thái Git thật trước khi dùng entry cũ. Không lưu transcript, token, key, hồ sơ hoặc dữ liệu runtime trong journal.
+
+Mỗi checkpoint phải có review độc lập, exact candidate SHA và integrated checks trước khi cập nhật baseline. Publication cần owner duyệt ref và SHA cụ thể, rồi xác minh ls-remote và clone mới. Không suy ra readiness từ file cấu hình hoặc test bị skip. Cho tới khi tích hợp sản phẩm đầu tiên được kiểm chứng, chỉ một editing worker hoạt động. Electron là legacy tùy chọn.

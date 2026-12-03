@@ -192,3 +192,28 @@ test("reject files concealed by assume-unchanged or skip-worktree flags", () => 
   g.git(folder,"update-index","--skip-worktree","b.txt");
   assert.throws(() => g.inspectTask(folder,task,options()),/Hidden index flags/);
 });
+
+test("external evidence requires an approved plan and exact execution provenance", () => {
+  const log=Buffer.from("# tests 2\n# pass 2\n# fail 0\n# skipped 0\n# cancelled 0\n# todo 0\n");
+  const expected={id:"frontend-unit",candidate:base,reviewer:"verifier"};
+  const body={...expected,command:["node","--test","fixture.test.cjs"],inventory:["fixture.test.cjs"],
+    inventorySha256:g.digest(JSON.stringify(["fixture.test.cjs"])),environmentSha256:"a".repeat(64),
+    workerSession:"worker-fixture",reviewerSession:"review-fixture",executor:"isolated-fixture",
+    invocationId:"owned-process-1",expectedTests:2,format:"tap"};
+  const plan=g.signed(body,key);
+  const counts={tests:2,pass:2,fail:0,skipped:0,cancelled:0,todo:0};
+  const evidence={...body,counts,status:"PASS",exit:0,outputSha256:g.digest(log)};
+  assert.equal(g.verifyExternalCheck(evidence,plan,log,expected,key).status,"PASS");
+  for (const change of [
+    {candidate:"0".repeat(40)},{command:["echo","PASS"]},{inventory:["other.test.cjs"]},
+    {environmentSha256:"b".repeat(64)},{reviewerSession:"worker-fixture"},{executor:"unknown"},
+    {invocationId:"other"},{exit:1},{counts:{...counts,skipped:1}}
+  ]) assert.throws(() => g.verifyExternalCheck({...evidence,...change},plan,log,expected,key));
+  assert.throws(() => g.verifyExternalCheck(evidence,{body,mac:"0".repeat(64)},log,expected,key),/Unapproved check plan/);
+  const fake=Buffer.from("PASS");
+  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(fake)},plan,fake,expected,key),/TAP summary/);
+  const duplicate=Buffer.concat([log,log]);
+  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(duplicate)},plan,duplicate,expected,key),/ambiguous/);
+  const sameActor=g.signed({...body,reviewerSession:body.workerSession},key);
+  assert.throws(() => g.verifyExternalCheck({...evidence,reviewerSession:body.workerSession},sameActor,log,expected,key),/independent/);
+});

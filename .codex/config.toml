@@ -26,6 +26,9 @@ ignore_default_excludes = false
 extends = ":workspace"
 
 [permissions.campaign.filesystem]
+glob_scan_max_depth = 8
+"~/Documents/Codex/2026-11-28/clo/usaco-ide-2-latest/.git" = "read"
+"~/Documents/Codex/2026-11-28/clo/usaco-ide-2-rebuild" = "read"
 "~/.codex" = "deny"
 "~/.ssh" = "deny"
 "~/.aws" = "deny"
@@ -35,6 +38,12 @@ extends = ":workspace"
 "~/AppData/Local/USACO-IDE-Campaign00-2026-12-03" = "deny"
 
 [permissions.campaign.filesystem.":workspace_roots"]
+".git" = "read"
+"harness" = "read"
+".codex" = "read"
+".agents" = "read"
+".github" = "read"
+"AGENTS.md" = "read"
 "**/.env" = "deny"
 "**/.env.local" = "deny"
 
@@ -46,6 +55,9 @@ enabled = false
 extends = ":read-only"
 
 [permissions.campaign-review.filesystem]
+glob_scan_max_depth = 8
+"~/Documents/Codex/2026-11-28/clo/usaco-ide-2-latest/.git" = "read"
+"~/Documents/Codex/2026-11-28/clo/usaco-ide-2-rebuild" = "read"
 "~/.codex" = "deny"
 "~/.ssh" = "deny"
 "~/.aws" = "deny"

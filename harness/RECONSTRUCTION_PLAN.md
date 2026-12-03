@@ -77,3 +77,7 @@ Từng task ghi PASS, FAIL, BLOCKED hoặc NOT_RUN cho mỗi kiểm tra. Kết t
 ## Ưu tiên Campaign 00.1
 
 [TC-01](tasks/TC-01.json) là hợp đồng đầu tiên của Campaign 01. Backend và frontend phải kiểm tra điều kiện mở Xưởng từ full AC hiện hành sau khi source thay đổi và qua reload/restart. Giữ origin direct-input độc lập. W1-A chỉ bắt đầu sau TC-01 được review và tích hợp. Hợp đồng TC-01 được lập từ rà mã, chưa có tái hiện runtime do compiler containment còn BLOCKED.
+
+## Final closeout overrides earlier authorization
+
+Product reconstruction and TC-01 implementation are paused pending owner approval. ForgeTransfer is an unapproved historical proposal. Earlier wave tables are context for future planning. No product decision is approved by the harness. Electron is optional legacy delivery and does not block the local web development gate. Mandatory local web runtime and C++ containment checks remain BLOCKED until validated.
