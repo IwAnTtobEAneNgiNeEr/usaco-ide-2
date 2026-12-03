@@ -129,10 +129,11 @@
     },
     "ci": {
       "status": "PASS",
-      "remoteHead": "4eb5d2c5709e3345599388fd807a28939412045f",
+      "remoteHead": "706a3656ab1fa2ac3fdf9108509e531af846796d",
       "remoteWorkflow": "Repository static checks",
       "remoteConclusion": "success",
-      "newHarnessStep": "LOCAL_ONLY"
+      "event": "push",
+      "newHarnessStep": "PUBLISHED_AND_PASSED"
     },
     "gitProtection": {
       "mainProtected": true,
