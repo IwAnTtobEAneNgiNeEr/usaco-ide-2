@@ -121,3 +121,7 @@ Windows Sandbox has started successfully after the owner reboot. Do not repeat e
 Frozen application candidate remains 706a3656ab1fa2ac3fdf9108509e531af846796d. Frontend unit in the guest passed 239/239. Remaining hard memory, CPU, disk/export and per-job descendant cleanup gates are BLOCKED. No C++/backend/web server/browser E2E has run. Product implementation remains unauthorized.
 
 Do not use the writable host output mapping for arbitrary untrusted jobs. Owner must select an execution environment with validated job resource/disk/export controls before those checks. The current request prohibits further harness expansion. Preserve sibling sandbox-batch-b-706a365-20261203 as evidence, read JSON/logs as data only, and never evaluate guest artifacts as host commands.
+
+## Current workload decision
+
+Use the workload matrix in BOOTSTRAP_REPORT.md. The prior blanket VM prerequisite is superseded. Reuse Windows Sandbox for reviewed deterministic tests and browser/UI smoke that does not invoke compiler, after their own dependency/profile preflight. Existing full Xưởng visual E2E invokes real execution and stays behind the applicable execution gate. Job Objects can enforce local resource boundaries, but do not create filesystem/network isolation. Untrusted C++ remains blocked on storage/export and job isolation. No VM provisioning or harness/product implementation is authorized by this reassessment.

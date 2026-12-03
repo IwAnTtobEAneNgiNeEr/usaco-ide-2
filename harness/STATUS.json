@@ -178,9 +178,35 @@
       "skip": 0,
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d"
     },
-    "perJobResourceIsolation": "BLOCKED"
+    "perJobResourceIsolation": "BLOCKED",
+    "trustedBackendSubset": {
+      "status": "PASS",
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+      "inventory": [
+        "backend/test/truth-model.test.js",
+        "backend/test/ai-fallback.test.js"
+      ],
+      "tests": 7,
+      "pass": 7,
+      "fail": 0,
+      "skip": 0,
+      "provider": "EXPLICIT_MOCK",
+      "compiler": "NOT_RUN"
+    },
+    "jobObjectProbe": {
+      "status": "PASS_SCOPED_FIXTURES",
+      "processMemoryBytes": 100663296,
+      "cpuHardCapRate": 2500,
+      "timeoutMs": 1808,
+      "childAliveAfterClose": false,
+      "cpuThroughputBenchmark": "NOT_RUN",
+      "untrustedDiskQuota": "BLOCKED",
+      "memoryControlNoJobExit": 0,
+      "memoryWithJobExit": 1,
+      "repeatTimeoutMs": 1816
+    }
   },
-  "next": "Owner selects/provisions environment for per-job resource and disk/export isolation; do not expand harness or run untrusted C++ under incomplete gates.",
+  "next": "Use existing Windows Sandbox for scoped trusted development and browser preflight; keep untrusted C++ blocked. Request exact-SHA authorization for publication of reassessment.",
   "remoteRef": "706a3656ab1fa2ac3fdf9108509e531af846796d",
   "freshRemoteClone": {
     "status": "PASS",
@@ -235,6 +261,26 @@
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
       "result": "Windows Sandbox actual startup, readonly source, denied host canary, no network, frontend 239/239 passed; per-job resource limits remain BLOCKED",
       "next": "See readable Journal J13-J19 in BOOTSTRAP_REPORT.md"
+    },
+    "J20-WORKLOAD": {
+      "result": "Reassessed by actual workload; previous blanket Linux VM requirement withdrawn",
+      "next": "Reuse verified Sandbox for eligible trusted checks"
+    },
+    "J21-JOB": {
+      "result": "Suspended process assigned to Job Object; 96 MiB process limit, hard CPU cap accepted, timeout 1808ms and child cleanup observed",
+      "next": "Keep untrusted storage/export and per-job access gate blocked"
+    },
+    "J22-TRUSTED-TEST": {
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+      "result": "7/7 backend pure/mock tests PASS in guest; 256 KiB guest fixture and <=64 KiB trusted export policy",
+      "next": "Dependency/browser preflight for no-compile web smoke"
     }
-  }
+  },
+  "workloads": {
+    "trustedDeterministic": "PASS_SELECTED_CHECKS",
+    "browserNoCompiler": "NOT_RUN_DEPENDENCY_AND_BROWSER_PREFLIGHT",
+    "untrustedCpp": "BLOCKED_STORAGE_EXPORT_AND_JOB_ISOLATION",
+    "hostedMultiUserJudge": "NOT_RUN_OUT_OF_SCOPE"
+  },
+  "linuxVmNecessity": "NOT_ESTABLISHED_NO_PROVISIONING"
 }

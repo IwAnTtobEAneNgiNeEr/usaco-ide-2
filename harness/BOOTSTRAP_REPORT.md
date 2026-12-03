@@ -134,3 +134,32 @@ Evidence ở sibling sandbox-batch-b-706a365-20261203. verified-summary.json g�
 Verdict vẫn BOOTSTRAP_PARTIAL. C++ chưa được map hoặc chạy. App server/backend/Judge/browser E2E và UI screenshot vẫn BLOCKED do resource/job gates. Không coi 4096 MiB VM config là per-process memory enforcement, không coi output capture cap là disk quota. Writable output host mapping chưa phù hợp cho arbitrary untrusted process có thể ghi trực tiếp; cần loại mapping writable trong giai đoạn untrusted execution hoặc giới hạn export được kiểm chứng.
 
 Bước nhỏ nhất để mở remaining gates là execution environment có hard job memory/time/CPU, disk guest hữu hạn và export tách khỏi untrusted process. Windows Sandbox đơn thuần không cung cấp các per-job control này. Có thể dùng native Job Object trong guest cùng disk/export boundary đã xác minh; việc xây thêm runner sẽ vượt giới hạn không mở rộng harness hiện tại. Phương án thay thế là một Linux VM được provision có fixed virtual disk và per-job resource controls. Chưa cài hoặc cấu hình VM; cần owner quyết định môi trường trước khi tiếp tục các gate đó. Product và TC-01 implementation vẫn chưa được phép.
+
+## Workload reassessment — existing Windows Sandbox
+
+Đánh giá này thay thế đề nghị provision Linux VM như điều kiện chung cho mọi local check. Owner yêu cầu không mở rộng harness hoặc provision VM. Không có product source hay TC-01 implementation thay đổi. Fixture resource chỉ nằm ngoài repo trong sibling sandbox-workload-reassessment-706a365.
+
+| Workload | Gate áp dụng và kết luận |
+| --- | --- |
+| Trusted development và deterministic fixtures | Windows Sandbox network-off, source read-only, dữ liệu/temp guest riêng và log/export có giới hạn đủ cho các test đã rà không gọi compiler hoặc provider thật. Frontend trước đó PASS 239/239. Lượt mới backend truth-model và ai-fallback PASS 7/7, exit 0, không fail/skip/cancel/todo. Không áp gate arbitrary-untrusted như điều kiện bắt buộc cho các pure tests này |
+| Browser/UI với dữ liệu synthetic | Có thể dùng cùng Windows Sandbox cho web smoke không compile sau khi review/install dependencies và xác minh browser/profile riêng. Các việc này NOT_RUN trong lượt đánh giá này. Existing xuong-visual-e2e thực hiện run/compile nên không được diễn giải là browser-only; vẫn phải thỏa gate execution cho phần đó |
+| Untrusted C++ | BLOCKED. Job Objects chỉ đóng phần process/resource. Cần thêm guest/export storage boundary ngăn ghi tùy ý ra host, disk limit enforce được và isolation giữa job. Không chạy C++ |
+| Future hosted multi-user Judge | NOT_RUN và ngoài phạm vi. Local VM/job test không chứng minh readiness cho public hosting |
+
+Windows Job Objects được thử qua fixed harmless Node fixtures trong guest. Process được tạo suspended, AssignProcessToJobObject trước ResumeThread, không mở BREAKAWAY. Extended limits đặt process memory 96 MiB và KILL_ON_JOB_CLOSE, CPU rate control HARD_CAP 2500/10000 được hệ điều hành chấp nhận. Test bình thường exit 0. Test allocating 512 MiB exit 1 dưới limit. Test timeout exit 124 ở 1808 ms và child PID đã ghi không còn sống sau job close. CPU cap được kiểm tra API chấp nhận, chưa benchmark throughput. Đây là probe, không phải production runner được cài vào harness.
+
+Bounded storage/export cho trusted fixture được thử bằng file 262144 bytes trong guest và export TAP log chỉ khi <=65536 bytes, đồng thời parent maxBuffer 1 MiB và wall timeout 60 giây. Log thật 1839 bytes. Đây là giới hạn của producer/export code đã review, không phải OS disk quota cho code thù địch. Vì vậy có thể dùng cho trusted fixtures có inventory cố định, nhưng chưa mở gate untrusted submission. Host writable output mapping vẫn là rủi ro cho arbitrary code ghi trực tiếp.
+
+Job Objects kết hợp Windows Sandbox cho thấy có thể đóng thêm local gaps mà không sửa product hoặc thêm framework. Chưa có bằng chứng Linux VM là bắt buộc. Không yêu cầu provisioning mới. Nếu về sau Windows Sandbox không đáp ứng hard storage/export cho untrusted jobs mà không thay đổi phạm vi, phương án dự phòng cần review riêng là Linux VM 2 vCPU, 4 GiB RAM, fixed disk 24 GiB, network off, source read-only, không shared writable host/home, cgroup v2 per-job CPU/memory/pids, guest-only quota-limited workspace và export bởi trusted collector có byte cap. Các control đó cũng phải thực thi fixture trước khi C++; chưa cài và chưa được duyệt.
+
+Journal event J20-WORKLOAD ghi phân loại workload và gate. J21-JOB ghi resource probe và causal memory control. J22-TRUSTED-TEST ghi inventory/counts. Các entry được cập nhật tại chỗ để tránh trùng. Publication candidate mới chỉ là local cho tới owner duyệt exact SHA/ref.
+
+### Đối chứng resource và Journal kết quả
+
+| ID | Kết quả quan sát | Hành động tiếp theo |
+| --- | --- | --- |
+| J20-WORKLOAD | Tách trusted deterministic, browser không compile, untrusted C++ và hosted Judge theo matrix. Không áp yêu cầu untrusted disk quota như gate chung cho pure unit tests | Dùng lại Windows Sandbox; chưa có lý do bắt buộc provision Linux VM |
+| J21-JOB | Cùng fixture Buffer.alloc 512 MiB exit 0 khi không ở Job, exit 1 khi có limit 96 MiB. Lần đối chứng timeout 1816 ms, childCreated True và childAlive False | Memory/time/descendant fixtures PASS; CPU cap API accepted, chưa benchmark throughput |
+| J22-TRUSTED-TEST | truth-model và ai-fallback tổng 7 PASS, 0 FAIL/SKIP/CANCEL/TODO. Export log 1839 bytes, fixture storage 262144 bytes | Giới hạn export đã review đủ cho inventory trusted này; không coi là disk quota chống hostile writes |
+
+Evidence sanitized verified-summary.json nằm ngoài Git tại sibling sandbox-workload-reassessment-706a365, có hash của fixture, config, kết quả và TAP. Hai guest của lượt này đã được đóng theo PID đã kiểm chứng. Không có runner/resource framework mới trong repo. Không sửa source, assertions, dependency lockfiles hoặc product configuration.
