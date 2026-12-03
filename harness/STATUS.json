@@ -142,15 +142,26 @@
     },
     "appRuntime": "BLOCKED_ENVIRONMENT_NOT_PROVISIONED",
     "windowsSandboxSetup": {
-      "status": "NOT_RUN",
+      "status": "BLOCKED",
       "ownerApproved": true,
+      "stage": "DISM_EDITION",
+      "adminToken": true,
+      "hresult": "0x80070005",
+      "featureEnabled": "NOT_RUN",
       "reboot": "NOT_REQUESTED",
+      "restartNeeded": false,
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d"
     }
   },
-  "next": "Enable approved Windows Sandbox with NoRestart, report actual result and notify owner before reboot; resume Batch B at frozen candidate.",
+  "next": "Owner runs approved Windows optional-feature command in an interactive Administrator terminal outside this executor; report result before any reboot. Resume Batch B only after actual containment gates pass.",
   "remoteRef": "706a3656ab1fa2ac3fdf9108509e531af846796d",
-  "freshRemoteClone": "BLOCKED",
+  "freshRemoteClone": {
+    "status": "PASS",
+    "sha": "4eb5d2c5709e3345599388fd807a28939412045f",
+    "trackedPaths": 560,
+    "blobMismatches": 0,
+    "workingTreeLineEndingDifferences": 20
+  },
   "forgeTransferDirection": "NOT_APPROVED",
   "journal": {
     "J00-PRESERVE": {
@@ -187,6 +198,11 @@
     "J07-REVIEW": {
       "result": "Independent read-only security review accepted narrow harness code/config; runtime readiness excluded",
       "next": "Bind final test evidence to exact final local candidate"
+    },
+    "J08-WSB-SETUP": {
+      "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+      "result": "Exact push remote verified. Administrator child could not access DISM edition query (0x80070005). No feature enable or reboot performed.",
+      "next": "Owner interactive Administrator servicing, preserving NoRestart and user save-work confirmation"
     }
   }
 }
