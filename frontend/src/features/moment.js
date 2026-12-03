@@ -1009,6 +1009,25 @@ export function initMoment(app) {
     });
   }
 
+  // Opening a saved problem does not emit a fresh `verdict` event. Restore the
+  // Xưởng bridge for a historical AC so the learner does not need to rejudge
+  // an already-solved problem just to get the action chip back.
+  function renderHistoricalActions() {
+    const meta = app.state.meta || {};
+    const hasAc = String(meta.lastVerdict || "").toUpperCase() === "AC"
+      || (Array.isArray(meta.history) && meta.history.some((item) => String(item && item.verdict || "").toUpperCase() === "AC"));
+    if (!app.state.currentId || !hasAc) return;
+    const payload = { kind: "judge", verdict: "AC", historical: true };
+    const chips = renderChips(app, payload);
+    if (!chips) return;
+    rail.dataset.verdict = "AC";
+    rail.dataset.pid = app.state.currentId;
+    rail.innerHTML = `<div class="rail-title">Nước tiếp theo</div>
+      <div class="mo-meta">Bài này đã AC — em có thể tiếp tục phát triển lời giải trong Xưởng.</div>${chips}`;
+    rail.classList.remove("hidden");
+    wireChips(rail, app, payload, app.state.currentId);
+  }
+
   async function render(payload) {
     const pid = app.state.currentId;
     if (!pid) { hide(); return; }
@@ -1135,7 +1154,10 @@ export function initMoment(app) {
   }
 
   app.bus.on("verdict", render);
-  app.bus.on("problem:opened", hide);
+  app.bus.on("problem:opened", () => {
+    hide();
+    renderHistoricalActions();
+  });
 
   // Session end (timer.js emits) — only take the stage if no verdict card owns it.
   app.bus.on("timer:done", async ({ totalSec } = {}) => {

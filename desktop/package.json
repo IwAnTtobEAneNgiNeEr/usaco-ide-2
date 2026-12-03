@@ -16,14 +16,35 @@
   "build": {
     "appId": "com.phuc.usacoide2",
     "productName": "USACO IDE 2.0",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "build/**"],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "build/**"
+    ],
     "extraResources": [
-      { "from": "../backend", "to": "backend", "filter": ["**/*"] },
-      { "from": "../frontend", "to": "frontend", "filter": ["**/*"] }
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../frontend",
+        "to": "frontend",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {

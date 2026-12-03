@@ -49,16 +49,47 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function inferredFallbackModels(settings) {
+  const base = String(settings && settings.baseUrl || "").toLowerCase();
+  if (settings && settings.aiProvider === "google" || base.includes("generativelanguage.googleapis.com")) {
+    return ["gemini-2.5-flash-lite", "gemini-2.0-flash"];
+  }
+  if (settings && settings.aiProvider === "openrouter" || base.includes("openrouter.ai")) {
+    return ["google/gemini-2.0-flash-001"];
+  }
+  if (base.includes("inceptionlabs.ai")) {
+    // Inception's OpenAI-compatible API exposes Mercury 2.5 and Mercury 2;
+    // keep the model IDs provider-compatible instead of guessing a numeric
+    // suffix such as mercury-2.0.
+    return ["mercury-2.5", "mercury-2"];
+  }
+  if (base.includes("api.openai.com")) {
+    return ["gpt-4o-mini"];
+  }
+  return [];
+}
+
 // Ordered, de-duplicated list of models to try: primary first, then any
 // fallbacks. A rate-limited (429) or overloaded model rolls over to the next.
 function modelCandidates(settings) {
   const list = [settings.model];
-  String(settings.fallbackModels || "")
+  const configured = String(settings.fallbackModels || "").trim();
+  const fallbackText = configured || inferredFallbackModels(settings).join(",");
+  fallbackText
     .split(/[,\n]/)
     .map((m) => m.trim())
     .filter(Boolean)
     .forEach((m) => list.push(m));
   return [...new Set(list.filter(Boolean))];
+}
+
+function retryAfterMs(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return 0;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(30000, Math.round(seconds * 1000));
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.min(30000, Math.max(0, at - Date.now())) : 0;
 }
 
 // Turn a raw provider HTTP error into a friendly, actionable Vietnamese message
@@ -137,6 +168,7 @@ async function chatOnce({ settings, model, messages, jsonMode, maxTokens, timeou
     const e = new Error(friendlyAiError(res.status, providerMsg));
     e.status = res.status;
     e.providerMessage = providerMsg;
+    e.retryAfterMs = retryAfterMs(res.headers.get("retry-after"));
     // 429 (rate limit) + 5xx (overload/transient) are retryable; 4xx auth/bad-request are fatal.
     e.retryable = res.status === 429 || res.status >= 500;
     if (res.status === 401 || res.status === 403) e.code = "AUTH";
@@ -276,8 +308,15 @@ async function chat({ settings, messages, jsonMode, maxTokens, timeoutMs = 60000
         const moreAttempts = attempt < RETRIES_PER_MODEL;
         const moreModels = mi < models.length - 1;
         if (!moreAttempts && !moreModels) break;
+        // A 429 is a model-specific quota/rate-limit signal. Retrying the same
+        // model only burns time and can extend the provider cooldown; move to a
+        // fallback immediately when one is available.
+        if (error.status === 429 && moreModels) {
+          log("AI fallback", `${model} → ${models[mi + 1]} (429 — bỏ qua retry cùng model)`);
+          break;
+        }
         if (moreAttempts) {
-          const backoff = Math.min(8000, 600 * Math.pow(2, attempt)); // 600ms, 1.2s, 2.4s…
+          const backoff = error.retryAfterMs || Math.min(8000, 600 * Math.pow(2, attempt)); // provider hint or 600ms, 1.2s, 2.4s…
           log("AI retry", `${error.status || ""} ${model} — chờ ${backoff}ms (lần ${attempt + 1})`);
           await sleep(backoff);
         } else {
@@ -298,7 +337,10 @@ async function testConnection(settings) {
       { role: "system", content: "You are a connectivity probe. Reply with the single word: ok" },
       { role: "user", content: "ping" }
     ],
-    maxTokens: 5,
+    // Mercury may spend a few tokens on hidden reasoning before emitting the
+    // visible answer; a 5-token cap can therefore produce a valid 200 response
+    // with an empty `message.content`.
+    maxTokens: 128,
     timeoutMs: 20000
   });
   return { ok: true, model: settings.model, sample: content.trim().slice(0, 40) };

@@ -66,9 +66,30 @@ async function saveCodeTemplate(text) {
 
 // ---- AI settings (stored separately so the key never mixes into UI config) ----
 
+function normalizeAiBaseUrl(value) {
+  const raw = String(value || "").trim().replace(/\/+$/, "");
+  if (/^https?:\/\/(?:platform\.)?inceptionlabs\.ai(?:\/v1)?$/i.test(raw)) {
+    return "https://api.inceptionlabs.ai/v1";
+  }
+  return raw;
+}
+
+function normalizeAiModel(model, baseUrl) {
+  const value = String(model || "").trim();
+  if (/inceptionlabs\.ai/i.test(baseUrl) && value === "mercury-2.0") return "mercury-2";
+  return value;
+}
+
+function normalizeAiSettings(settings) {
+  const next = { ...settings };
+  next.baseUrl = normalizeAiBaseUrl(next.baseUrl);
+  next.model = normalizeAiModel(next.model, next.baseUrl);
+  return next;
+}
+
 async function getAiSettings() {
   const saved = await store.readJson(AI_SETTINGS_FILE, {});
-  return { ...DEFAULT_AI_SETTINGS, ...(saved && typeof saved === "object" ? saved : {}) };
+  return normalizeAiSettings({ ...DEFAULT_AI_SETTINGS, ...(saved && typeof saved === "object" ? saved : {}) });
 }
 
 const AI_ALLOWED = Object.keys(DEFAULT_AI_SETTINGS);
@@ -83,9 +104,9 @@ async function saveAiSettings(patch = {}) {
   // apiKey: update only when a non-empty value is sent; clear only on explicit flag.
   if (patch.clearKey === true) next.apiKey = "";
   else if (typeof patch.apiKey === "string" && patch.apiKey.trim() !== "") next.apiKey = patch.apiKey;
-  next.baseUrl = next.baseUrl.trim().replace(/\/+$/, "");
+  next.baseUrl = normalizeAiBaseUrl(next.baseUrl);
   next.apiKey = next.apiKey.trim();
-  next.model = next.model.trim() || DEFAULT_AI_SETTINGS.model;
+  next.model = normalizeAiModel(next.model, next.baseUrl) || DEFAULT_AI_SETTINGS.model;
   await store.writeJson(AI_SETTINGS_FILE, next);
   return next;
 }
@@ -93,11 +114,17 @@ async function saveAiSettings(patch = {}) {
 // Strip the secret before sending settings to the browser. `hasKey` lets the UI
 // show whether a key is configured without ever revealing it.
 function redactAi(settings) {
+  const baseUrl = normalizeAiBaseUrl(settings.baseUrl);
+  const model = normalizeAiModel(settings.model, baseUrl);
+  const configuredFallbacks = String(settings.fallbackModels || "").trim();
+  const fallbackModels = configuredFallbacks || (
+    /inceptionlabs\.ai/i.test(baseUrl) ? "mercury-2.5, mercury-2" : ""
+  );
   return {
     aiProvider: settings.aiProvider,
-    baseUrl: settings.baseUrl,
-    model: settings.model,
-    fallbackModels: settings.fallbackModels || "",
+    baseUrl,
+    model,
+    fallbackModels,
     hasKey: Boolean(settings.apiKey)
   };
 }

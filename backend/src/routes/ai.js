@@ -316,11 +316,26 @@ router.post("/process", asyncHandler(async (req, res) => {
 
   const samples = ai.extractSamples(statement);
 
-  // Analyze + generate tests concurrently; neither blocks the other.
-  const [analysisRes, testsRes] = await Promise.allSettled([
-    ai.analyzeStatement({ settings, statement }),
-    ai.generateTests({ settings, statement, code, meta })
-  ]);
+  // Inception enforces a fairly tight per-key concurrency limit. Running the
+  // analysis and test-generation requests together can make an otherwise
+  // valid request lose one branch to a transient 429. Keep that provider's
+  // two calls ordered; other OpenAI-compatible providers retain the faster
+  // parallel path.
+  let analysisRes;
+  let testsRes;
+  if (/inceptionlabs\.ai/i.test(settings.baseUrl || "")) {
+    [analysisRes] = await Promise.allSettled([
+      ai.analyzeStatement({ settings, statement })
+    ]);
+    [testsRes] = await Promise.allSettled([
+      ai.generateTests({ settings, statement, code, meta })
+    ]);
+  } else {
+    [analysisRes, testsRes] = await Promise.allSettled([
+      ai.analyzeStatement({ settings, statement }),
+      ai.generateTests({ settings, statement, code, meta })
+    ]);
+  }
 
   const out = { ok: true, samples };
 
