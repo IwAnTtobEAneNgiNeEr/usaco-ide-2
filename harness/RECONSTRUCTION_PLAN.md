@@ -73,3 +73,7 @@ W1 chuẩn bị hợp đồng boot/transport và CSS inventory sau khi W0 đư�
 - An toàn release. Giữ CI static bắt buộc trên nhánh đích sau khi owner duyệt quyền chỉnh settings. Bổ sung gate harness/scope thử nghiệm trên synthetic repo trước khi mở gate compiler hoặc desktop. Cài từ lockfile bằng quy trình tái lập của release. Snapshot, log thô, profile, credential và dữ liệu runtime ở ngoài Git.
 
 Từng task ghi PASS, FAIL, BLOCKED hoặc NOT_RUN cho mỗi kiểm tra. Kết thúc Campaign 00 dừng ở báo cáo harness. Các mục trên thuộc backlog đến khi chủ dự án mở chiến dịch kế tiếp.
+
+## Ưu tiên Campaign 00.1
+
+[TC-01](tasks/TC-01.json) là hợp đồng đầu tiên của Campaign 01. Backend và frontend phải kiểm tra điều kiện mở Xưởng từ full AC hiện hành sau khi source thay đổi và qua reload/restart. Giữ origin direct-input độc lập. W1-A chỉ bắt đầu sau TC-01 được review và tích hợp. Hợp đồng TC-01 được lập từ rà mã, chưa có tái hiện runtime do compiler containment còn BLOCKED.

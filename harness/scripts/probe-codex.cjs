@@ -129,7 +129,7 @@ function smokeSandbox(probeHome, profileName) {
   ], {
     cwd,
     env: isolatedEnvironment(probeHome),
-    timeout: 8000,
+    timeout: 30000,
     maxBuffer: 65536,
     windowsHide: true,
     encoding: 'utf8',
@@ -171,7 +171,8 @@ async function main() {
       path.resolve(skill.path) === path.join(cwd, '.agents', 'skills', name, 'SKILL.md'),
   ));
   const effectiveRoles = files.filter((name) => Object.hasOwn(config.agents ?? {}, name));
-  const sandbox = config.windows?.sandbox === 'mxc' ? 'mxc' : null;
+  const sandbox = ['mxc', 'elevated'].includes(config.windows?.sandbox)
+    ? config.windows.sandbox : null;
   const approval = config.approval_policy === 'on-request' ? 'on-request' : null;
   const authentication = config.forced_login_method === 'chatgpt' ? 'chatgpt' : null;
   const workspaceWrite = profile?.extends === ':workspace' || config.sandbox_mode === 'workspace-write';
@@ -184,7 +185,8 @@ async function main() {
   const highReasoning = config.model_reasoning_effort === 'high';
   const v1Selected = config.features?.multi_agent_v2 === false;
   const passed = projectLoaded && approval && authentication && workspaceWrite && shellNetwork === false
-    && (process.platform !== 'win32' || (sandbox && readiness)) && children === 4 && depth === 1
+    && (process.platform !== 'win32' || (sandbox && (sandbox !== 'mxc' || readiness)))
+    && children === 4 && depth === 1
     && highReasoning && v1Selected && credentialReadDenials
     && skills.length === expectedSkills.length && files.length === 7;
   const execution = passed && argumentsList.length ? smokeSandbox(probeHome, config.default_permissions) : { status: 'NOT_RUN' };

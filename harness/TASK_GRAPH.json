@@ -1,6 +1,7 @@
 {
   "version": 1,
   "contracts": [
+    "tasks/TC-01.json",
     "tasks/W1-A.json",
     "tasks/W1-B.json"
   ],

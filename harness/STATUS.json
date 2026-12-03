@@ -1,5 +1,5 @@
 {
-  "campaign": "00",
+  "campaign": "00.1",
   "verdict": "BOOTSTRAP_PARTIAL",
   "integrationBranch": "rebuild/integration",
   "delivery": "LOCAL_ONLY",
@@ -27,7 +27,13 @@
       "skip": 0
     },
     "configLoad": "PASS",
-    "customRoleDispatch": "NOT_RUN",
+    "customRoleDispatch": {
+      "status": "PARTIAL",
+      "explorer": "PASS",
+      "verifier": "PASS",
+      "otherFive": "NOT_RUN",
+      "note": "Two fresh Codex sessions used read-only commands; first ephemeral spawn failed and persisted retry succeeded."
+    },
     "nativeMxc": "BLOCKED",
     "fullCompiler": "BLOCKED",
     "browser": "BLOCKED",
@@ -45,7 +51,31 @@
       "independentReview": "PASS",
       "bareRef": "MATCH"
     },
-    "staticHarness": "PASS"
+    "staticHarness": "PASS",
+    "elevatedSandbox": {
+      "status": "PASS",
+      "workspaceRead": "PASS",
+      "workspaceWrite": "PASS",
+      "outsideWrite": "DENIED",
+      "privateRead": "DENIED",
+      "privateWrite": "DENIED",
+      "reviewerWrite": "DENIED",
+      "network": "DENIED",
+      "loopbackBind": "PASS",
+      "descendantCleanup": "PASS"
+    },
+    "integrationFrontendUnit": {
+      "status": "PASS",
+      "pass": 239,
+      "fail": 0,
+      "skip": 0,
+      "candidate": "18ffa810266f882137ee451fa2345c9c1cce02e5"
+    },
+    "compilerContainment": "BLOCKED",
+    "runtimeDataIsolation": "BLOCKED",
+    "resourceLimits": "BLOCKED",
+    "baselineScreenshots": "BLOCKED",
+    "remoteRef": "NOT_RUN"
   },
-  "next": "Restore verified MXC and explicitly authorize Campaign 01 before preparing W1-A."
+  "next": "Obtain owner approval for supported application/compiler containment and exact-SHA push after local candidate review."
 }

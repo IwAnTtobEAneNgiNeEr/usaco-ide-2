@@ -16,11 +16,11 @@ node harness/scripts/probe-codex.cjs
 node harness/scripts/probe-codex.cjs --sandbox-smoke
 ~~~
 
-Smoke MXC hiện BLOCKED. Config load và sandbox readiness RPC không cấp quyền chạy app, test compiler hoặc test candidate. Cần xác minh MXC thực thi, wrapper dự án, writable runtime riêng và credential deny trước khi chạy các check đó. Đọc [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [cấu hình](https://learn.chatgpt.com/docs/config-file/config-reference) và [worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees).
+Trên Windows 10 build 19045, MXC hiện BLOCKED. Profile elevated của Codex đã chạy lệnh thật và qua các canary đọc/ghi, network, review key và process cleanup. Điều này chưa xác nhận containment cho backend Judge, C++ hoặc browser/Electron. Các gate đó còn BLOCKED đến khi có wrapper và resource limit được chứng minh. Đọc [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [cấu hình](https://learn.chatgpt.com/docs/config-file/config-reference) và [worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees).
 
 ## Checkpoint và dispatch sau khi owner cấp quyền
 
-Một worker chỉnh sửa tại một thời điểm trong scheduler cục bộ. Cấu hình phiên giữ tối đa bốn child threads và depth một ở V1. Dành ít nhất 25% ngân sách cho verifier, giảm concurrency khi quota giảm và lưu checkpoint trước khi gián đoạn. Native role thừa hưởng quyền phiên cha. Với review cần giới hạn ghi, mở một phiên độc lập bằng profile campaign-review sau khi smoke pass. Với fallback, dùng hai phiên tách biệt gán worker và verifier, mỗi phiên đọc đúng prompt và role file. Cấu hình project cần được trust trong phiên Codex mới theo cơ chế client. Không mở phiên khi chưa xác nhận ChatGPT login và MXC trên máy đó.
+Một worker chỉnh sửa tại một thời điểm trong scheduler cục bộ. Cấu hình phiên giữ tối đa bốn child threads và depth một ở V1. Dành ít nhất 25% ngân sách cho verifier, giảm concurrency khi quota giảm và lưu checkpoint trước khi gián đoạn. Native role thừa hưởng quyền phiên cha. Với review cần giới hạn ghi, mở một phiên độc lập bằng profile campaign-review sau khi smoke pass. Với fallback, dùng hai phiên tách biệt gán worker và verifier, mỗi phiên đọc đúng prompt và role file. Cấu hình project cần được trust trong phiên Codex mới theo cơ chế client. Chỉ mở phiên khi đã xác nhận ChatGPT login và sandbox thực thi trên máy đó.
 
 File review do orchestrator sở hữu. Không truyền key, thư mục riêng hoặc quyền ghi control plane cho worker. Nếu chạy phiên ngoài profile đã kiểm chứng, tính độc lập của signer không được bảo đảm.
 
@@ -30,9 +30,9 @@ $state = Join-Path $env:LOCALAPPDATA 'USACO-IDE-Campaign00-2026-12-03'
 # Khởi tạo một lần, bỏ qua nếu review.key đã có.
 node $controller init-review $state
 node $controller ready $state
-$contract = Join-Path $state 'W1-A.bound.json'
-node $controller bind W1-A | Set-Content -LiteralPath $contract -Encoding utf8NoBOM
-$worker = Join-Path (Split-Path (Get-Location).Path) 'usaco-harness-worktrees/w1-a'
+$contract = Join-Path $state 'TC-01.bound.json'
+node $controller bind TC-01 | Set-Content -LiteralPath $contract -Encoding utf8NoBOM
+$worker = Join-Path (Split-Path (Get-Location).Path) 'usaco-harness-worktrees/tc-01'
 node $controller prepare $contract $worker $state
 Set-Location -LiteralPath $worker
 node $controller inspect $contract $worker
@@ -42,7 +42,7 @@ Khi dispatch, chuyển nội dung bound contract chỉ đọc qua prompt, không
 
 ## Review và tích hợp
 
-Verifier nộp attestation có bốn trường reviewer, candidate, accepted, notes cho orchestrator. Orchestrator kiểm tra độc lập nội dung trước khi lưu là W1-A.attestation.json trong thư mục riêng. Các gate thực thi bên ngoài cần cặp W1-A.<candidate>.<check>.log và W1-A.<candidate>.<check>.evidence.json. JSON ghi id, candidate, reviewer, status, exit, outputSha256, command, environment. Verifier phải rà log, số test và điều kiện không skip trước khi ghi PASS. Hash ràng buộc bytes. Danh tính reviewer và nguồn gốc log vẫn phụ thuộc tách quyền và kiểm tra độc lập.
+Verifier nộp attestation có bốn trường reviewer, candidate, accepted, notes cho orchestrator. Orchestrator kiểm tra độc lập nội dung trước khi lưu là TC-01.attestation.json trong thư mục riêng. Các gate thực thi bên ngoài cần cặp TC-01.<candidate>.<check>.log và TC-01.<candidate>.<check>.evidence.json. JSON ghi id, candidate, reviewer, status, exit, outputSha256, command, environment. Verifier phải rà log, số test và điều kiện không skip trước khi ghi PASS. Hash ràng buộc bytes. Danh tính reviewer và nguồn gốc log vẫn phụ thuộc tách quyền và kiểm tra độc lập.
 
 ~~~powershell
 # Từ cwd worker, sau khi dừng agent chỉnh sửa
@@ -69,6 +69,10 @@ node $controller verify-remote $candidate
 ~~~
 
 Theo [skill tái lập release](../.agents/skills/release-reproduce/SKILL.md) để clone mới và đối chiếu exact SHA, lockfile, inventory, tải asset thực, CSS order và runtime. Dùng thực tế [skill visual](../.agents/skills/visual-regression/SKILL.md) trước khi owner duyệt golden. Trạng thái chưa có bằng chứng ghi FAIL, BLOCKED hoặc NOT_RUN tùy thực tế.
+
+## Ưu tiên mới trước Campaign 01
+
+[TC-01](tasks/TC-01.json) điều tra full AC → chỉnh source → STALE → reload/restart → quyền mở Xưởng. W1-A phụ thuộc TC-01. Trước khi chạy TC-01, xác minh containment của C++ Judge và browser cùng data root, temp, profile và port riêng. Nếu chưa có, giữ các check này BLOCKED và chưa dispatch product worker.
 
 ## Lệnh mở Campaign 01
 

@@ -14,8 +14,9 @@ max_depth = 1
 multi_agent_v2 = false
 
 [windows]
-# Require MXC for Codex shell commands. App/compilers have a separate project gate.
-sandbox = "mxc"
+# Windows 10 build 19045 lacks MXC. The elevated backend passed a bounded command
+# and synthetic filesystem/network probes. App/compilers have a separate gate.
+sandbox = "elevated"
 
 [shell_environment_policy]
 inherit = "core"

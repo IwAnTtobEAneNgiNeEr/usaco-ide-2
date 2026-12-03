@@ -4,7 +4,9 @@
   "baseSha": "a8247e20d8894f956824adb5a6cbb2622706841e",
   "branch": "codex/rebuild/w1-a",
   "worktree": "w1-a",
-  "dependencies": [],
+  "dependencies": [
+    "TC-01"
+  ],
   "writeScope": [
     "frontend/src/main.js",
     "frontend/src/api.js",

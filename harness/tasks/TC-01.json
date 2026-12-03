@@ -1,0 +1,45 @@
+{
+  "id": "TC-01",
+  "role": "systems",
+  "baseSha": "18ffa810266f882137ee451fa2345c9c1cce02e5",
+  "branch": "codex/rebuild/tc-01",
+  "worktree": "tc-01",
+  "dependencies": [],
+  "writeScope": [
+    "backend/src/applicationprojectstore.js",
+    "backend/src/problemstore.js",
+    "backend/src/judgestate.js",
+    "backend/src/truthmodel.js",
+    "backend/src/routes/xuong.js",
+    "backend/test/truth-core-contract.test.js",
+    "backend/test/truth-campaign.test.js",
+    "backend/test/xuong-eligibility.test.js",
+    "frontend/src/features/xuong.js",
+    "frontend/src/features/moment.js",
+    "frontend/test/xuong-eligibility.test.mjs"
+  ],
+  "goal": "Investigate and resolve Workshop eligibility after current full Judge AC becomes stale",
+  "acceptance": [
+    "Reproduce full AC then source edit then STALE across reload and restart with synthetic data",
+    "Backend eligibility uses current full-suite fingerprint evidence rather than historical lastVerdict",
+    "Frontend picker and action rail agree with backend current eligibility",
+    "Single-test, cancelled, CE and AI candidate evidence never grant current full AC",
+    "Direct-input Workshop origin remains available under its separate contract",
+    "Keep immutable attempts and legacy data readable"
+  ],
+  "requiredChecks": [
+    "repo-static",
+    "frontend-unit",
+    "contained-backend",
+    "browser"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "delivery": "LOCAL_ONLY",
+  "reviewer": "verifier"
+}

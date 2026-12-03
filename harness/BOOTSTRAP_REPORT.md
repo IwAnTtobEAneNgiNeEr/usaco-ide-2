@@ -57,3 +57,27 @@ Backup, clone kiểm chứng và bằng chứng runtime riêng nằm ngoài Git.
 Khuyến nghị sau khi owner phê duyệt. Giữ GitHub CI tĩnh đã có, bổ sung harness fixture độc lập trong job Node 24 không sử dụng secret. Chỉ đặt required check sau khi job chạy thật trên PR thử nghiệm. Bảo vệ main và nhánh release bằng pull request, required checks, chặn force-push và chặn xóa. Browser, Electron và fresh-clone cần chứng cứ từ máy chạy có containment phù hợp.
 
 Thiết kế áp dụng checkpoint Git nhỏ và phản hồi có thể kiểm tra, dùng ràng buộc thực thi cho sai sót tái diễn. [OpenAI Harness Engineering](https://openai.com/index/harness-engineering/) · [Anthropic long-running harness](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents) · [Lauren Tan](https://ai.engineer/code/2026/talks/lauren-tan)
+
+## Campaign 00.1 · 03/12/2026
+
+**Verdict BOOTSTRAP_PARTIAL, LOCAL_ONLY.** HEAD đầu đợt 18ffa810266f882137ee451fa2345c9c1cce02e5, baseline sản phẩm a8247e20d8894f956824adb5a6cbb2622706841e. Git worktree integration đầu đợt sạch. Hai commit đã được đối chiếu parent, danh sách toàn bộ path thay đổi và quét heuristic trên toàn lịch sử giới thiệu. Remote origin/rebuild/integration chưa hiện diện.
+
+### Sandbox coding agent
+
+Máy là Windows 10 Pro build 19045 x64, Codex CLI 0.173.0-alpha.4.1. Tài liệu chính thức nêu MXC được giới thiệu cho Windows 11 24H2/25H2 ở build 26100.9278/26200.9278. Một lần kiểm tra echo qua explicit MXC exit 1 với native MXC is unavailable on this executor. Elevated legacy được thử bằng profile campaign và lệnh echo exit 0. Cấu hình project đã chuyển sang windows.sandbox = elevated.
+
+Canary dùng dữ liệu tổng hợp trên profile campaign và campaign-review. Workspace read/write của worker ALLOWED. Ghi sang thư mục controller ngoài workspace EPERM. Đọc và ghi canary controller EPERM. Đọc review.key EPERM. Reviewer đọc workspace ALLOWED, ghi workspace EPERM và đọc controller EPERM. Kết nối trực tiếp 1.1.1.1:443 EACCES. Bind 127.0.0.1 trên cổng động ALLOWED. Child node synthetic không còn tồn tại sau khi foreground thoát. Kết quả này chứng minh các đường đã thử, chưa chứng minh mọi path, proxy hoặc resource limit.
+
+Probe Codex sau đổi cấu hình xác nhận project layer, 7 file role và 4 skill. Một smoke có giới hạn 8 giây bị timeout; tăng timeout lên 30 giây, chạy lại PASS. Lệnh elevated trực tiếp cũng exit 0. Phiên Codex ephemeral đầu tiên không spawn explorer vì thread store thiếu rollout. Phiên mới có state spawn được explorer, báo branch và SHA đúng. Phiên thứ hai spawn named verifier trong read-only session, kiểm tra độc lập đúng SHA và đúng bảy path baseline. Năm role còn lại chưa thử runtime.
+
+### App và compiler
+
+Frontend unit trên candidate integration trong elevated sandbox 239 PASS, 0 FAIL, 0 SKIP. Backend full suite, C++ Judge, browser E2E, Electron, asset response và screenshot vẫn BLOCKED. Elevated coding-agent sandbox chưa xác nhận giới hạn CPU/RAM/disk, data root, temp, port và profile cho app và compiler. Wrapper compiler theo tài liệu project chưa có trên máy. Không chạy C++ chưa tin cậy hoặc server.
+
+### Thứ tự Campaign 01 và publication
+
+Hợp đồng TC-01 đặt điều kiện mở Xưởng theo current full-suite AC trước W1-A. Luồng cần tái hiện là full AC → sửa source → STALE → reload/restart → Workshop eligibility. Backend và frontend phải thống nhất, origin direct-input vẫn hoạt động. TC-01 chưa thực thi vì gate compiler/browser chưa mở.
+
+Candidate local chỉ công bố sau review SHA cuối, inventory source và scan toàn dải commit. Đích đề xuất là origin ref refs/heads/rebuild/integration. Chờ quyền push cụ thể từ owner. Sau quyền push cần git ls-remote bằng exact SHA, clone tươi vào thư mục độc lập, cài từ lockfile và chạy các check được containment hỗ trợ. Backup ngoài Git hiện cùng ổ đĩa; đề nghị bản thứ hai trên thiết bị hoặc kho mã hóa độc lập, loại private controller state và credential.
+
+Nguồn compatibility và fallback: [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox). Hai báo cáo lỗi được đối chiếu như kịch bản cần thử, không suy thành nguyên nhân trên máy này: [#56333](https://github.com/openai/codex/issues/56333), [#61268](https://github.com/openai/codex/issues/61268).
