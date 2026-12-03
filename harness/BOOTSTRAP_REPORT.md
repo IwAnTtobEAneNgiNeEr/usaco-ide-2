@@ -163,3 +163,29 @@ Journal event J20-WORKLOAD ghi phân loại workload và gate. J21-JOB ghi resou
 | J22-TRUSTED-TEST | truth-model và ai-fallback tổng 7 PASS, 0 FAIL/SKIP/CANCEL/TODO. Export log 1839 bytes, fixture storage 262144 bytes | Giới hạn export đã review đủ cho inventory trusted này; không coi là disk quota chống hostile writes |
 
 Evidence sanitized verified-summary.json nằm ngoài Git tại sibling sandbox-workload-reassessment-706a365, có hash của fixture, config, kết quả và TAP. Hai guest của lượt này đã được đóng theo PID đã kiểm chứng. Không có runner/resource framework mới trong repo. Không sửa source, assertions, dependency lockfiles hoặc product configuration.
+
+## Final bootstrap closure — await product specification
+
+Owner đã yêu cầu đóng bootstrap sau publication và available browser smoke. Campaign đóng với verdict BOOTSTRAP_PARTIAL và restrictions rõ theo workload. Chưa đạt verdict toàn bộ product hoặc public Judge ready. Không có yêu cầu phát triển tiếp sau checkpoint này; chờ owner phê duyệt product specification. Product reconstruction và TC-01 implementation chưa được phép.
+
+| Journal ID | Kết quả exact-SHA và quyết định | Trạng thái |
+| --- | --- | --- |
+| J23-PUBLISH | Owner duyệt a1257d9848fc9343b0e4fcd501909250f4e7be4b. Rà history và product diff PASS, push origin/refs/heads/rebuild/integration thành công. ls-remote trùng SHA. GitHub run 47144191903 completed/success, event push | PASS |
+| J24-DEPENDENCIES | Lockfile candidate có 68 package từ registry.npmjs.org, SHA-512 integrity, không hasInstallScript. Cài staging sạch bằng npm ci --ignore-scripts --no-audit --no-fund, user/global config và cache riêng. Runtime guest network Disabled, source/dependencies read-only | PASS |
+| J25-SMOKE-LAUNCH | Automatic approval review chặn command khởi tạo đầu tiên bằng blocked by policy. Không thực thi lệnh bị chặn. Phương án hẹp hơn đóng browser bằng CDP và chỉ dừng server con owned, được thực thi | FAIL lần đầu, retry hoàn tất |
+| J26-BROWSER | Edge 158.0.4370.45, viewport 1600x940, profile/data/temp guest mới. Root 200, document complete, 20 CSS/77 scripts/10 fonts trả 200. Không có JS exception hoặc console error thu được. Có một fetch /api/ai/translate-ui trả HTTP 400 | Asset/UI observation PASS; smoke tổng thể FAIL |
+| J27-OBSERVATION | Capture initial-ui.png là UI hiện tại với onboarding, compiler unavailable và AI chưa có key. SHA-256 ảnh 771786addf33ae1c70d0e7be52b6a4b1d5916801978000ce8aaa1e692fb5d3a0. Không Run/Judge, không C++, không provider call thành công. Guest owned đã đóng | PASS ảnh quan sát, không phải approved golden |
+| J28-CLOSE | Báo cáo, STATUS và START lưu kết quả thật. Chỉ docs thay đổi sau candidate đã push. Giữ mọi restriction và dừng trước product spec approval | CLOSED, BOOTSTRAP_PARTIAL |
+
+Smoke chạy ứng dụng candidate gốc, không mock API, patch runtime hoặc sửa source để vượt test. Startup tự gọi translate-ui; backend route /translate-ui trả 400 khi thiếu API key. Môi trường synthetic không có key. Đây là observed failure/configuration case được giữ cho backlog product, chưa tự quyết định sửa. Không đổi ngưỡng PASS để che lỗi 400.
+
+Bằng chứng ở sibling sandbox-browser-closeout-a1257d9/verified-summary.json, chứa config/script/lockfile/result/screenshot hashes. Runtime log và PNG ngoài Git. Existing full xuong-visual-e2e gọi compilation nên NOT_RUN trong phạm vi này. Không đánh đồng initial-page browser smoke với full end-to-end workflow.
+
+| Workload | Readiness cuối |
+| --- | --- |
+| Reviewed trusted development/deterministic fixtures | PASS cho các check đã chạy: frontend 239/239, backend pure/mock subset 7/7, harness 14/14. Không đại diện full compiler backend suite |
+| Synthetic browser/UI không compiler | Containment/dependency/asset observation PASS. Available initial-page smoke hoàn tất với FAIL HTTP 400 ở optional AI translation; screenshot đã kiểm tra |
+| Untrusted C++ | BLOCKED bởi storage/export boundary và isolation giữa job chưa chứng minh đầy đủ. Không chạy compiler |
+| Hosted multi-user Judge | NOT_RUN, ngoài phạm vi |
+
+Không provision VM hoặc mở rộng harness. Native Job Objects trong guest đã cho bằng chứng resource fixture, không thay thế filesystem/network isolation. Mọi thay đổi product cần specification được owner duyệt riêng. Local closure documentation commit chưa được push vì approval hiện chỉ áp dụng exact candidate a1257d9.

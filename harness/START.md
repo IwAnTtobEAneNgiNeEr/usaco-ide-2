@@ -125,3 +125,9 @@ Do not use the writable host output mapping for arbitrary untrusted jobs. Owner 
 ## Current workload decision
 
 Use the workload matrix in BOOTSTRAP_REPORT.md. The prior blanket VM prerequisite is superseded. Reuse Windows Sandbox for reviewed deterministic tests and browser/UI smoke that does not invoke compiler, after their own dependency/profile preflight. Existing full Xưởng visual E2E invokes real execution and stays behind the applicable execution gate. Job Objects can enforce local resource boundaries, but do not create filesystem/network isolation. Untrusted C++ remains blocked on storage/export and job isolation. No VM provisioning or harness/product implementation is authorized by this reassessment.
+
+## Bootstrap closed
+
+Read Final bootstrap closure in BOOTSTRAP_REPORT.md before any next action. Remote checkpoint a1257d9848fc9343b0e4fcd501909250f4e7be4b is verified with successful CI. Available no-compile guest browser smoke ran and exported an observational screenshot; it recorded HTTP 400 for optional AI translate-ui with no key, so overall smoke is FAIL and must not be described as clean PASS.
+
+Bootstrap work is closed. Await explicit approval of the product specification. Do not implement TC-01, reconstruct, provision VM or expand harness. Keep untrusted C++ blocked. Later local documentation commits are progress records, not authorization to push.
