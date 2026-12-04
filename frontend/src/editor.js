@@ -149,7 +149,7 @@ export function setEditorFiles(app, files) {
   app.state.savedInput = files.input || "";
   app.state.savedExpected = files.expected || "";
   app.state.savedNotes = files.notes || "";
-  app.state.savedStatement = files.statement || "";
+  app.state.savedStatement = app.el.ioStatement.value;
   markDirty(app, false);
   app.setSaveState("", "");
   app.state._gutterLines = -1;
@@ -233,7 +233,20 @@ export function initEditor(app) {
   bindIoField(app, el.ioInput, "savedInput", (v) => api.saveInput(app.state.currentId, v));
   bindIoField(app, el.ioExpected, "savedExpected", (v) => api.saveExpected(app.state.currentId, v));
   bindIoField(app, el.ioNotes, "savedNotes", (v) => api.saveNotes(app.state.currentId, v));
-  bindIoField(app, el.ioStatement, "savedStatement", (v) => api.saveStatement(app.state.currentId, v));
+  const saveStatement = debounce(async (id, variants) => {
+    if (!id || id !== app.state.currentId || variants !== app.state.statementVariants
+      || !app.hasUnsavedStatement()) return;
+    try {
+      await app.persistActiveStatementVariant();
+      if (id === app.state.currentId && variants === app.state.statementVariants) await app.syncMeta?.();
+    } catch (err) { app.toast(err.message, "err"); }
+  }, 700);
+  const scheduleStatementSave = () => saveStatement(app.state.currentId, app.state.statementVariants);
+  el.ioStatement.addEventListener("input", () => {
+    if (app.isSourceStatementActive?.()) app.invalidateJudge?.();
+    scheduleStatementSave();
+  });
+  el.ioStatement.addEventListener("blur", scheduleStatementSave);
 
   app.flushIo = async () => {
     if (!app.state.currentId) return;
