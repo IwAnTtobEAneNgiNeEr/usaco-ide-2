@@ -52,7 +52,14 @@ Set `USACO_COMPANION_PORT=0` to disable.
 
 ## Where it's stored
 
-The statement is saved to `workspace/problems/<id>/statement.md` — a plain file you can edit
-in any editor.
+`workspace/problems/<id>/statement.md` holds the original statement used for analysis and
+sample verification. **Keep original statement** shows that text. **Match interface language**
+can load or generate an English or Vietnamese translation. Those variants live in
+`statement.en.md` and `statement.vi.md`.
+
+Save, Clear, partial text paste and image import affect the version you are editing.
+Replacing the entire statement by pasting text saves a new original before requesting a
+translation. Editing or clearing the original discards its old translation. If a translation
+fails or changes a fenced block, the original stays available.
 
 Troubleshooting OCR: [Troubleshooting.md](Troubleshooting.md#ocr).
