@@ -25,7 +25,9 @@ test("installed proxy-addr matches the backend lockfile", () => {
 
 for (const subnet of ["::ffff:10.0.0.0/8", "::/1"]) {
   test(`IPv6 trust subnet ${subnet} excludes an unrelated IPv4 peer`, () => {
-    assert.equal(proxyaddr.compile(subnet)(untrustedPeer), false);
+    const trust = proxyaddr.compile(subnet);
+    assert.equal(trust(untrustedPeer), false);
+    assert.equal(proxyaddr(request(express(), untrustedPeer), trust), untrustedPeer);
   });
 }
 
