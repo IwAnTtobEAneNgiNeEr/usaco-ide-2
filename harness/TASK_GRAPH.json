@@ -1,6 +1,9 @@
 {
   "version": 1,
   "contracts": [
+    "tasks/B1.json",
+    "tasks/B2.json",
+    "tasks/B3.json",
     "tasks/TC-01.json",
     "tasks/W1-A.json",
     "tasks/W1-B.json"
@@ -12,7 +15,7 @@
     "W5"
   ],
   "alignment": {
-    "status": "PLANNED_AWAITING_BATCH_APPROVAL",
+    "status": "BATCH_APPROVED_CONTRACTS_PREPARED",
     "sourceBase": "f6933528ec11434f9c32be40749abde0eec63f4d",
     "spec": "../docs/product/PRODUCT-SPEC-DRAFT.md",
     "batch": "../docs/product/FIRST-IMPLEMENTATION-BATCH.md",

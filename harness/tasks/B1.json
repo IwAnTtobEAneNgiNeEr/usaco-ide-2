@@ -1,0 +1,31 @@
+{
+  "id": "B1",
+  "role": "systems",
+  "baseSha": "56b51d88c83479dc45a4d149e81427688791b1c5",
+  "branch": "codex/rebuild/b1",
+  "worktree": "b1",
+  "dependencies": [],
+  "writeScope": [
+    "backend/package-lock.json",
+    "backend/test/proxy-addr-security.test.js"
+  ],
+  "goal": "Patch proxy-addr trust-subnet dependency with focused compatibility regression",
+  "acceptance": [
+    "Reproduce trust-subnet regression on the locked vulnerable version",
+    "Patch proxy-addr within the existing Express constraint and preserve unrelated locked dependencies",
+    "Pass mapped IPv6 and Express default trust proxy compatibility tests"
+  ],
+  "requiredChecks": [
+    "repo-static",
+    "contained-backend"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "delivery": "LOCAL_ONLY",
+  "reviewer": "verifier"
+}
