@@ -12,6 +12,26 @@ export const uiText = (key, language = document.documentElement.lang) => COPY[la
 const t = uiText;
 const inferLanguage = (text) => /[ăâđêôơưáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/i.test(text) ? "vi" : "en";
 
+function fencedBlocks(text) {
+  const blocks = [];
+  let open = null;
+  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!open) {
+      if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
+        open = { marker: fence[1], lines: [line] };
+      }
+    } else {
+      open.lines.push(line);
+      if (fence && fence[1].startsWith(open.marker) && !fence[2].trim()) {
+        blocks.push(open.lines.join("\n"));
+        open = null;
+      }
+    }
+  }
+  return open ? null : blocks;
+}
+
 const CURATED = {
   en: {
     "Ảnh / PDF": "Import image / PDF", "Nhập ảnh / PDF": "Import image / PDF", "Dán ảnh": "Paste image", "Lưu": "Save", "Xóa": "Clear", "Đọc": "Read", "Sửa": "Edit",
@@ -50,7 +70,7 @@ export function initLanguage(app) {
   try { language = localStorage.getItem(STORAGE_KEY) === "en" ? "en" : "vi"; } catch { /* private mode */ }
   app.state.uiLanguage = language;
   app.state.statementLanguageMode = "follow";
-  app.state.statementVariants = { en: "", vi: "", sourceLanguage: "en" };
+  app.state.statementVariants = { canonical: "", en: "", vi: "", sourceLanguage: "en" };
   app.t = (key) => t(key, app.state.uiLanguage);
 
   // Store each node's renderer-owned source string separately. Never replace
@@ -176,74 +196,159 @@ export function initLanguage(app) {
   };
 
   app.setStatementVariants = ({ statement, statementEn, statementVi, sourceLanguage }) => {
-    const source = sourceLanguage === "vi" || sourceLanguage === "en"
-      ? sourceLanguage
-      : inferLanguage(statement || statementEn || statementVi || "");
     app.state.statementVariants = {
-      sourceLanguage: source,
-      en: statementEn || (source === "en" ? statement || "" : ""),
-      vi: statementVi || (source === "vi" ? statement || "" : "")
+      canonical: statement || "",
+      sourceLanguage: ["en", "vi"].includes(sourceLanguage) ? sourceLanguage : inferLanguage(statement || ""),
+      en: statementEn || "",
+      vi: statementVi || ""
     };
   };
 
-  app.persistActiveStatementVariant = async (value = app.el.ioStatement.value) => {
-    const active = app.state.activeStatementLanguage || app.state.uiLanguage;
-    app.state.statementVariants[active] = value;
-    if (!app.state.currentId) return;
-    await Promise.all([
-      active === "vi" ? api.saveStatementVi(app.state.currentId, value) : api.saveStatementEn(app.state.currentId, value),
-      api.updateProblem(app.state.currentId, { statementSourceLanguage: app.state.statementVariants.sourceLanguage })
-    ]);
+  const field = app.el.ioStatement;
+  const saveVariant = (id, language, value) => language === "vi"
+    ? api.saveStatementVi(id, value) : api.saveStatementEn(id, value);
+  const isOpen = (id, variants) => id === app.state.currentId && variants === app.state.statementVariants;
+  const writes = new Map();
+  // The canonical file, mirror and metadata have separate endpoints. Order
+  // writes within this tab so a later edit can supersede an in-flight save.
+  const queueWrite = (id, write) => {
+    const pending = (writes.get(id) || Promise.resolve()).then(write);
+    const settled = pending.catch(() => {}).finally(() => {
+      if (writes.get(id) === settled) writes.delete(id);
+    });
+    writes.set(id, settled);
+    return pending;
   };
+  app.waitForStatementWrites = (id) => writes.get(id);
+  app.getSourceStatement = () => app.state.statementVariants.canonical;
+  app.isSourceStatementActive = () => app.state.activeStatementLanguage === app.state.statementVariants.sourceLanguage;
+  app.hasUnsavedStatement = () => {
+    const variants = app.state.statementVariants;
+    return field.value !== app.state.savedStatement
+      || (app.isSourceStatementActive() && Boolean(variants.sourceSaveIncomplete || variants.replacementLanguage));
+  };
+  app.getStatementForAnalysis = () => app.isSourceStatementActive() && app.hasUnsavedStatement()
+    ? field.value : app.getSourceStatement();
 
-  app.applyStatementLanguage = async () => {
+  app.persistActiveStatementVariant = (value = field.value) => {
     const id = app.state.currentId;
     if (!id) return;
     const variants = app.state.statementVariants;
-    const target = app.state.statementLanguageMode === "source" ? variants.sourceLanguage : app.state.uiLanguage;
-    if (target === app.state.activeStatementLanguage && app.el.ioStatement.value === variants[target]) return;
-    let translated = variants[target];
-    if (!translated) {
-      const original = variants[variants.sourceLanguage];
-      if (!original) return;
-      app.el.statementStatus.textContent = t("translating", app.state.uiLanguage);
-      try {
-        translated = (await api.aiTranslateStatement({ statement: original, targetLanguage: target })).statement;
-        variants[target] = translated;
-        await (target === "vi" ? api.saveStatementVi(id, translated) : api.saveStatementEn(id, translated));
-      } catch (error) {
-        app.toast?.(t("translateFailed", app.state.uiLanguage), "err");
-        app.el.statementStatus.textContent = error.message;
-        return;
+    const active = app.state.activeStatementLanguage || variants.sourceLanguage;
+    const replacementLanguage = variants.replacementLanguage;
+    const sourceEdit = active === variants.sourceLanguage;
+    return queueWrite(id, async () => {
+      const previousSource = variants.sourceLanguage;
+      let language = active;
+      if (sourceEdit) {
+        language = replacementLanguage || (variants.canonical || !value.trim() ? previousSource : inferLanguage(value));
+        const other = language === "vi" ? "en" : "vi";
+        if (variants.canonical !== value || variants.sourceLanguage !== language || variants.sourceSaveIncomplete) {
+          variants.sourceSaveIncomplete = true;
+          await saveVariant(id, other, "");
+          variants[other] = "";
+          await api.saveStatement(id, value);
+          await saveVariant(id, language, value);
+          await api.updateProblem(id, { statementSourceLanguage: language });
+          variants.canonical = value;
+          variants.sourceLanguage = language;
+          variants[language] = value;
+          variants.sourceSaveIncomplete = false;
+        }
+        if (variants.replacementLanguage === replacementLanguage) variants.replacementLanguage = undefined;
+      } else if (variants[language] !== value) {
+        await saveVariant(id, language, value);
+        variants[language] = value;
       }
-    }
-    app.state.activeStatementLanguage = target;
-    app.el.ioStatement.value = translated;
-    app.state.savedStatement = translated;
-    await api.saveStatement(id, translated);
-    app.renderStatement?.();
+      if (isOpen(id, variants) && app.state.activeStatementLanguage === (sourceEdit ? previousSource : active)) {
+        app.state.activeStatementLanguage = language;
+        app.state.savedStatement = value;
+      }
+    });
   };
 
-  app.handleStatementTextPaste = async (text) => {
-    const field = app.el.ioStatement;
-    const replacesWholeStatement = !field.value.trim() || (field.selectionStart === 0 && field.selectionEnd === field.value.length);
-    if (!replacesWholeStatement) return false;
-    const sourceLanguage = inferLanguage(text);
-    const target = app.state.statementLanguageMode === "source" ? sourceLanguage : app.state.uiLanguage;
-    app.state.statementVariants = { sourceLanguage, en: "", vi: "" };
-    app.state.statementVariants[sourceLanguage] = text;
-    app.state.activeStatementLanguage = sourceLanguage;
-    field.value = text;
-    // Persist the imported source before requesting a translation. A failed or
-    // cancelled request must never leave the learner with only a partial copy.
-    if (app.state.currentId) {
-      await Promise.all([
-        sourceLanguage === "vi" ? api.saveStatementVi(app.state.currentId, text) : api.saveStatementEn(app.state.currentId, text),
-        api.updateProblem(app.state.currentId, { statementSourceLanguage: sourceLanguage })
-      ]);
+  let statementRequest = 0;
+  app.applyStatementLanguage = async () => {
+    const request = ++statementRequest;
+    const id = app.state.currentId;
+    if (!id) return;
+    const variants = app.state.statementVariants;
+    const value = field.value;
+    const isCurrent = () => request === statementRequest && isOpen(id, variants) && field.value === value;
+    const display = (language, text) => {
+      app.state.activeStatementLanguage = language;
+      field.value = text;
+      app.state.savedStatement = field.value;
+      app.renderStatement?.();
+    };
+
+    try {
+      await writes.get(id);
+      if (!isCurrent()) return;
+      if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant(value);
+    } catch (error) {
+      if (isCurrent()) app.toast?.(error.message, "err");
+      return;
     }
-    if (sourceLanguage !== target) await app.applyStatementLanguage();
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    if (!isCurrent()) return;
+
+    const source = variants.sourceLanguage;
+    const original = variants.canonical;
+    const target = app.state.statementLanguageMode === "source" ? source : app.state.uiLanguage;
+    if (target === source || !original.trim()) {
+      display(source, original);
+      return;
+    }
+    if (variants[target]) {
+      display(target, variants[target]);
+      return;
+    }
+
+    app.el.statementStatus.textContent = t("translating", app.state.uiLanguage);
+    try {
+      const result = await api.aiTranslateStatement({ statement: original, targetLanguage: target });
+      if (!isCurrent()) return;
+      const translated = result?.statement;
+      const sourceBlocks = fencedBlocks(original);
+      if (typeof translated !== "string" || !translated.trim() || !sourceBlocks
+        || JSON.stringify(sourceBlocks) !== JSON.stringify(fencedBlocks(translated))) {
+        throw new Error(t("translateFailed", app.state.uiLanguage));
+      }
+      await queueWrite(id, async () => {
+        if (!isCurrent() || variants.canonical !== original) return;
+        await saveVariant(id, target, translated);
+        variants[target] = translated;
+        if (isCurrent()) display(target, translated);
+      });
+    } catch {
+      if (!isCurrent()) return;
+      display(source, original);
+      const message = t("translateFailed", app.state.uiLanguage);
+      app.el.statementStatus.textContent = message;
+      app.toast?.(message, "err");
+    }
+  };
+
+  app.replacesWholeStatement = () => !field.value.trim() || (field.selectionStart === 0 && field.selectionEnd === field.value.length);
+  app.handleStatementTextPaste = async (text) => {
+    if (!app.replacesWholeStatement()) return false;
+    const request = ++statementRequest;
+    const id = app.state.currentId;
+    const variants = app.state.statementVariants;
+    variants.replacementLanguage = inferLanguage(text);
+    app.state.activeStatementLanguage = variants.sourceLanguage;
+    field.value = text;
+    const value = field.value;
+    try {
+      await app.persistActiveStatementVariant(value);
+    } catch (error) {
+      if (isOpen(id, variants)) app.toast?.(error.message, "err");
+      return true;
+    }
+    if (request === statementRequest && isOpen(id, variants) && value === field.value) {
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await app.applyStatementLanguage();
+    }
     return true;
   };
 

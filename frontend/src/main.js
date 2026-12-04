@@ -243,7 +243,9 @@ app.refreshProblems = async () => {
   renderProblems(app);
 };
 
+let problemLoad = 0;
 app.clearEditor = () => {
+  problemLoad += 1;
   app.state.currentId = null;
   app.state.meta = null;
   app.state.canvasScene = null;
@@ -274,9 +276,18 @@ function resetOutput() {
 app.selectProblem = (id) => app.loadProblem(id);
 
 app.loadProblem = async (id) => {
+  const requestedLoad = ++problemLoad;
   try {
+    if (app.state.currentId) {
+      await app.waitForStatementWrites(app.state.currentId);
+      if (requestedLoad !== problemLoad) return;
+      if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+    }
+    await app.waitForStatementWrites(id);
+    if (requestedLoad !== problemLoad) return;
     // One bundled request (meta + files + tests) instead of seven.
     const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = await api.getWorkspace(id);
+    if (requestedLoad !== problemLoad) return;
     app.state.currentId = id;
     app.state.meta = problem;
     app.state.canvasScene = null;
@@ -302,10 +313,7 @@ app.loadProblem = async (id) => {
     renderTests(app);
     renderHistory(app);
     loadProblemView(app);
-    // On open, a statement follows the saved UI language unless the learner
-    // explicitly chose to keep its original language.
-    await app.applyStatementLanguage?.();
-    app.el.statementStatus.innerHTML = "Dán ảnh (Ctrl+V), tải ảnh/PDF, hoặc gõ đề bài — AI sẽ tự phân tích &amp; tạo test.";
+    if (!statement.trim()) app.el.statementStatus.innerHTML = "Dán ảnh (Ctrl+V), tải ảnh/PDF, hoặc gõ đề bài — AI sẽ tự phân tích &amp; tạo test.";
     resetOutput();
     if (app.refreshWaReview) app.refreshWaReview();
     if (app.refreshChat) app.refreshChat();
@@ -313,15 +321,20 @@ app.loadProblem = async (id) => {
     renderProblems(app);
     // Remember the last problem so the next launch reopens it (startup = editor).
     try { localStorage.setItem("usaco2.lastProblem", id); } catch { /* private mode */ }
+    // Follow the saved UI language unless the learner chose the original.
+    await app.applyStatementLanguage?.();
   } catch (err) {
-    app.toast(err.message, "err");
+    if (requestedLoad === problemLoad) app.toast(err.message, "err");
   }
 };
 
 app.reloadTests = async () => {
-  if (!app.state.currentId) return;
+  const id = app.state.currentId;
+  if (!id) return;
+  const variants = app.state.statementVariants;
   try {
-    const { tests } = await api.listTests(app.state.currentId);
+    const { tests } = await api.listTests(id);
+    if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
     app.state.tests = tests;
       app.invalidateJudge?.();
     renderTests(app);
