@@ -26,6 +26,9 @@
 - Validate IDs and containment before any filesystem access. Keep stdout/stderr/file-output byte caps and configured-secret redaction. These controls are not filesystem/process isolation or universal DLP.
 - Keep legacy data readable. Any migration needs explicit versioning, backup and rollback; never silently rewrite historical attempts.
 
+## Reference-driven engineering
+- Before implementation, inspect relevant upstream implementation and licenses at an exact commit. Record decisions, maintenance and security implications. Verify file provenance and applicable license notices before reuse.
+
 ## Change and verification discipline (project policy)
 - Inspect -> reproduce -> regression test -> implement -> verify -> refactor. Do not weaken tests to hide failures. Keep changes small and preserve current architecture.
 - For multi-step or cross-session work, use a task-specific record based on docs/agent-work/TASK-TEMPLATE.md; include goals, relevant sources, progress, decisions, evidence and next steps. Keep trivial work lightweight and avoid editing another task's record.
