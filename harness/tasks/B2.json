@@ -23,7 +23,8 @@
     "backend/src/routes/ai.js",
     "frontend/src/api.js",
     "backend/test/statement-atomic-route.test.js",
-    "backend/test/statement-analysis-race.test.js"
+    "backend/test/statement-analysis-race.test.js",
+    "backend/src/judgeState.js"
   ],
   "goal": "Preserve canonical statements and language variants across edits, translation and reload",
   "acceptance": [
@@ -32,7 +33,8 @@
     "Reject stale asynchronous responses and preserve current UI translation retry behavior",
     "Preserve legacy data and content-bound sample trust",
     "Source replacement, language and invalidation recover consistently after interruption; concurrent stale variant and analysis writes are rejected",
-    "No-op saves preserve canonical CRLF bytes and trusted receipts; OCR and navigation retain initiating problem context"
+    "No-op saves preserve canonical CRLF bytes and trusted receipts; OCR and navigation retain initiating problem context",
+    "Judge snapshots and existing list, detail and workspace operations complete without nested-lock deadlock while preserving snapshot consistency"
   ],
   "requiredChecks": [
     "repo-static",
