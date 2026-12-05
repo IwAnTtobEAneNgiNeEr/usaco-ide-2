@@ -24,7 +24,7 @@
     "frontend/src/api.js",
     "backend/test/statement-atomic-route.test.js",
     "backend/test/statement-analysis-race.test.js",
-    "backend/src/judgeState.js"
+    "backend/src/judgestate.js"
   ],
   "goal": "Preserve canonical statements and language variants across edits, translation and reload",
   "acceptance": [
