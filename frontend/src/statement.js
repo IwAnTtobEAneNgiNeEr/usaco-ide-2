@@ -924,8 +924,9 @@ async function ensureProblem(app, isCurrent) {
     if (!isCurrent()) return false;
     await app.refreshProblems();
     if (!isCurrent()) return false;
+    const editVersion = app.state._statementEditVersion || 0;
     await app.loadProblem(problem.id);
-    return app.state.currentId === problem.id;
+    return app.state.currentId === problem.id && (app.state._statementEditVersion || 0) === editVersion;
   } catch (err) {
     if (isCurrent()) app.toast(err.message, "err");
     return false;
@@ -1065,8 +1066,10 @@ function captureOcrTarget(app) {
   const variants = app.state.statementVariants;
   const active = app.state.activeStatementLanguage;
   const value = app.el.ioStatement.value;
+  const editVersion = app.state._statementEditVersion || 0;
   const isOpen = () => id === app.state.currentId && variants === app.state.statementVariants;
-  const isCurrent = () => isOpen() && active === app.state.activeStatementLanguage && value === app.el.ioStatement.value;
+  const isCurrent = () => isOpen() && active === app.state.activeStatementLanguage && value === app.el.ioStatement.value
+    && (app.state._statementEditVersion || 0) === editVersion;
   return { id, value, isOpen, isCurrent };
 }
 
@@ -1266,6 +1269,7 @@ export function initStatement(app) {
     });
   };
   el.ioStatement.addEventListener("input", () => {
+    app.state._statementEditVersion = (app.state._statementEditVersion || 0) + 1;
     scheduleSamplePreview();
     scheduleAuto();
   });

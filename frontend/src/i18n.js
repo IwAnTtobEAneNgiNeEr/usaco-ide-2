@@ -24,7 +24,9 @@ function fencedBlocks(text) {
       content = content.slice(quote[0].length);
       quoteDepth += 1;
     }
-    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+    // List containers may indent their fenced blocks by four or more spaces.
+    // Conservatively preserve such blocks even when indentation is ambiguous.
+    const fence = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(content);
     if (!open) {
       if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
         open = { marker: fence[1], quoteDepth, lines: [line] };

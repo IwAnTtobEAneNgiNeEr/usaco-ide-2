@@ -64,7 +64,8 @@ function harness(t, {
   readImage = () => "data:image/png;base64,AA==",
   clipboardRead,
   beforeWrite = () => {},
-  beforeWorkspace = () => {}
+  beforeWorkspace = () => {},
+  createProblem
 } = {}) {
   const originalId = "synthetic";
   const disk = { statement: english, statementEn: "", statementVi: "", ...saved };
@@ -119,6 +120,7 @@ function harness(t, {
     if (method === "POST" && url === "/api/ai/translate-statement") return reply(await translate(data, disk));
     if (method === "POST" && url === "/api/ai/ocr") return reply(await ocr(data));
     if (method === "POST" && url === "/api/ai/process") return reply({ samples: [], tests: [] });
+    if (method === "POST" && url === "/api/problems" && createProblem) return reply(await createProblem(data));
 
     const workspace = /^\/api\/problems\/([^/]+)\/workspace$/.exec(url);
     if (method === "GET" && workspace && problems.has(workspace[1])) {
@@ -447,7 +449,8 @@ for (const [label, result, source = english] of [
   ["missing fenced output", { statement: vietnamese.split("\n\nSample Output")[0] }],
   ["reordered fenced samples", { statement: vietnamese.replace(/```\n1 2\n```([\s\S]+)```\n3\n```/, "```\n3\n```$1```\n1 2\n```") }],
   ["changed blockquote fence", { statement: vietnamese + "\n\n> ```\n> 9\n> ```" }, english + "\n\n> ```\n> 3\n> ```"],
-  ["missing nested blockquote fence", { statement: vietnamese }, english + "\n\n> > ```\n> > 3\n> > ```"]
+  ["missing nested blockquote fence", { statement: vietnamese }, english + "\n\n> > ```\n> > 3\n> > ```"],
+  ["changed list-indented fence", { statement: vietnamese + "\n\n- Example:\n    ```\n    9\n    ```" }, english + "\n\n- Example:\n    ```\n    3\n    ```"]
 ]) {
   test(`invalid translation with ${label} leaves the source readable`, async (t) => {
     const { app, disk, field, toasts, writes } = harness(t, { saved: { statement: source }, translate: () => result });
@@ -460,6 +463,14 @@ for (const [label, result, source = english] of [
     assert.ok(toasts.some(({ type }) => type === "err"));
   });
 }
+
+test("translation accepts an unchanged fenced example indented inside a list", async (t) => {
+  const block = "\n\n- Example:\n    ```\n    3\n    ```";
+  const ui = harness(t, { saved: { statement: english + block }, translate: () => ({ statement: vietnamese + block }) });
+  await ui.app.applyStatementLanguage();
+  assert.equal(ui.field.value, vietnamese + block);
+  assert.equal(ui.disk.statementVi, vietnamese + block);
+});
 
 const image = { name: "synthetic.png", type: "image/png" };
 const imagePaste = () => ({ clipboardData: { items: [image] }, preventDefault() {} });
@@ -499,6 +510,48 @@ test("the Paste image button keeps its original target while waiting for the cli
   assert.equal(ui.other.statement, "# Another problem");
   assert.equal(ui.field.value, "# Another problem");
   assert.deepEqual(ui.writes.filter(({ id }) => id === "other"), []);
+});
+
+test("OCR is discarded after an edit and undo while its request is pending", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, { ocr() { started.resolve(); return release.promise; } });
+  ui.el.imageFile.files = [image];
+  const pending = ui.el.imageFile.emit("change");
+  await started.promise;
+  const original = ui.field.value;
+  ui.field.value = original + "\nLearner edit";
+  await ui.field.emit("input");
+  ui.field.value = original;
+  await ui.field.emit("input");
+  release.resolve({ markdown: "Late OCR result" });
+  await pending;
+  assert.equal(ui.field.value, original);
+  assert.equal(ui.disk.statement, original);
+  assert.deepEqual(ui.writes, []);
+});
+
+test("OCR started with no problem is discarded if the learner edits the created problem during load", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, { createProblem: () => ({ problem: { id: "synthetic" } }) });
+  ui.app.state.currentId = null;
+  ui.app.refreshProblems = async () => {};
+  ui.app.loadProblem = async () => {
+    ui.open("synthetic");
+    ui.field.value = "Learner typed while load was pending";
+    await ui.field.emit("input");
+    started.resolve();
+    await release.promise;
+  };
+  ui.el.imageFile.files = [image];
+  const pending = ui.el.imageFile.emit("change");
+  await started.promise;
+  release.resolve();
+  await pending;
+  assert.equal(ui.field.value, "Learner typed while load was pending");
+  assert.equal(ui.requests.filter(({ url }) => url === "/api/ai/ocr").length, 0);
+  assert.deepEqual(ui.writes, []);
 });
 
 for (const event of ["opening another problem", "typing an edit", "selecting source mode"]) {
