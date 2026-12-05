@@ -1,19 +1,27 @@
 "use strict";
 
 const path = require("path");
+const fs = require("node:fs/promises");
+const { randomUUID } = require("node:crypto");
 const { PROBLEMS_DIR, DEFAULT_CHECKER_TEMPLATE, FILE_KINDS, LIMITS } = require("./config");
 const store = require("./fileStore");
 const settingsStore = require("./settingsStore");
 const verifiedArtifact = require("./verifiedArtifact");
 const oracleTrust = require("./oracleTrust");
 const testPaths = require("./testPaths");
+const { statementHash } = require("./trustLayer");
 
 // Per-problem write lock — every mutation below is a read-modify-write over
 // meta.json / tests/meta.json / history.json; two concurrent ones (autosave
 // `touch` racing a judge's `recordRun`, or two `addTest`s picking the same
-// next id) silently lose the first writer's update. Reads stay lock-free.
+// next id) silently lose the first writer's update. Statement-related reads
+// also take the lock so they cannot observe an unfinished transaction.
 function withLock(id, fn) {
-  return store.withLock(`problem:${id}`, fn);
+  if (!store.isSafeId(id)) throw Object.assign(new Error("Invalid problem id."), { status: 400 });
+  return store.withLock(`problem:${id}`, async () => {
+    await recoverStatementWrite(id);
+    return fn();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -38,6 +46,7 @@ function defaultMeta(id, overrides = {}) {
     track: typeof overrides.track === "string" ? overrides.track : "",
     concept: typeof overrides.concept === "string" ? overrides.concept : "",
     statementSourceLanguage: ["en", "vi"].includes(overrides.statementSourceLanguage) ? overrides.statementSourceLanguage : "",
+    statementRevision: typeof overrides.statementRevision === "string" ? overrides.statementRevision : "",
     topic: overrides.topic || "",
     difficulty: overrides.difficulty || "unrated",
     rating: overrides.rating == null ? null : overrides.rating,
@@ -77,16 +86,30 @@ function metaPath(id) {
   return path.join(store.problemDir(id), "meta.json");
 }
 
-async function readMeta(id) {
-  const raw = await store.readJson(metaPath(id), null);
+async function readRawMeta(id) {
+  const target = metaPath(id);
+  return await plainPath(target) ? store.readJson(target, null) : null;
+}
+
+async function readMetaUnlocked(id) {
+  const raw = await readRawMeta(id);
   if (!raw) return defaultMeta(id);
   // Heal missing fields so old/partial data never crashes the app.
   return defaultMeta(id, raw);
 }
 
-async function writeMeta(id, meta) {
+async function writeMetaUnlocked(id, meta) {
+  await plainPath(metaPath(id));
   await store.writeJson(metaPath(id), meta);
   return meta;
+}
+
+async function readMeta(id) {
+  return withLock(id, () => readMetaUnlocked(id));
+}
+
+async function writeMeta(id, meta) {
+  return withLock(id, () => writeMetaUnlocked(id, meta));
 }
 
 // A lightweight summary used by the problem list (no heavy file reads).
@@ -150,7 +173,7 @@ async function scaffold(id, meta, files = {}) {
 async function createProblem(input = {}) {
   const baseSlug = store.slugify(input.id || input.title || "problem");
   const id = await store.uniqueId(baseSlug);
-  const meta = defaultMeta(id, { ...input, title: input.title || baseSlug });
+  const meta = defaultMeta(id, { ...input, title: input.title || baseSlug, statementRevision: randomUUID() });
   await scaffold(id, meta, {
     code: input.code,
     input: input.input,
@@ -169,13 +192,15 @@ const META_PATCHABLE = ["title", "source", "provider", "collection", "origin", "
 
 async function updateProblem(id, patch = {}) {
   return withLock(id, async () => {
-    const meta = await readMeta(id);
+    const meta = await readMetaUnlocked(id);
+    const previousLanguage = meta.statementSourceLanguage;
     for (const key of META_PATCHABLE) {
       if (key === "statementSourceLanguage" && !["", "en", "vi"].includes(patch[key])) continue;
       if (key in patch) meta[key] = patch[key];
     }
+    if (meta.statementSourceLanguage !== previousLanguage) meta.statementRevision = randomUUID();
     meta.updatedAt = nowIso();
-    await writeMeta(id, meta);
+    await writeMetaUnlocked(id, meta);
     // Enabling the special judge drops the starter checker.cpp into the problem
     // folder (if absent) so there is a real file to open and specialize.
     if (patch.usesChecker) {
@@ -192,10 +217,10 @@ async function updateProblem(id, patch = {}) {
  *  request never races another one into losing a count. */
 async function incrementHintsUsed(id) {
   return withLock(id, async () => {
-    const meta = await readMeta(id);
+    const meta = await readMetaUnlocked(id);
     meta.hintsUsed = (Number(meta.hintsUsed) || 0) + 1;
     meta.updatedAt = nowIso();
-    await writeMeta(id, meta);
+    await writeMetaUnlocked(id, meta);
     return meta.hintsUsed;
   });
 }
@@ -205,20 +230,20 @@ async function incrementHintsUsed(id) {
 async function incrementStressSeedsRan(id, count) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   return withLock(id, async () => {
-    const meta = await readMeta(id);
+    const meta = await readMetaUnlocked(id);
     meta.stressSeedsRan = (Number(meta.stressSeedsRan) || 0) + n;
     meta.updatedAt = nowIso();
-    await writeMeta(id, meta);
+    await writeMetaUnlocked(id, meta);
     return meta.stressSeedsRan;
   });
 }
 
 async function deleteProblem(id) {
-  await store.removeDir(store.problemDir(id));
+  await withLock(id, () => store.removeDir(store.problemDir(id)));
 }
 
 async function duplicateProblem(id) {
-  const meta = await readMeta(id);
+  const { problem: meta, statement, statementEn, statementVi, tests } = await statementWorkspace(id);
   const baseSlug = await store.uniqueId(store.slugify(meta.id + "-copy"));
   const newMeta = defaultMeta(baseSlug, {
     ...meta,
@@ -226,6 +251,7 @@ async function duplicateProblem(id) {
     title: meta.title + " (copy)",
     history: [],
     lastVerdict: null,
+    statementRevision: randomUUID(),
     createdAt: nowIso(),
     updatedAt: nowIso()
   });
@@ -235,12 +261,9 @@ async function duplicateProblem(id) {
     input: await store.readText(path.join(srcDir, FILE_KINDS.input), ""),
     expected: await store.readText(path.join(srcDir, FILE_KINDS.expected), ""),
     notes: await store.readText(path.join(srcDir, FILE_KINDS.notes), ""),
-    statement: await store.readText(path.join(srcDir, FILE_KINDS.statement), ""),
-    statementEn: await store.readText(path.join(srcDir, FILE_KINDS.statementEn), ""),
-    statementVi: await store.readText(path.join(srcDir, FILE_KINDS.statementVi), "")
+    statement, statementEn, statementVi
   });
   // Copy tests across, preserving names/reasons.
-  const tests = await listTests(id);
   await addTests(baseSlug, tests.map((t) => ({
     input: t.input, expected: t.expected, name: t.name, reason: t.reason, generatedBy: t.generatedBy
   })));
@@ -255,7 +278,7 @@ function fileKindToName(kind) {
   return FILE_KINDS[kind];
 }
 
-async function getFile(id, kind) {
+async function getFileUnlocked(id, kind) {
   const name = fileKindToName(kind);
   if (!name) throw new Error(`Unknown file kind: ${kind}`);
   const raw = await store.readText(path.join(store.problemDir(id), name), null);
@@ -268,12 +291,222 @@ async function getFile(id, kind) {
   return "";
 }
 
+async function getFile(id, kind) {
+  if (statementKinds.has(kind)) return withLock(id, () => readStatementFile(id, kind));
+  return getFileUnlocked(id, kind);
+}
+
 async function setFile(id, kind, content) {
+  const text = content == null ? "" : String(content);
+  if (kind === "statement") {
+    await replaceStatement(id, text);
+    return true;
+  }
+  if (kind === "statementEn" || kind === "statementVi") return saveStatementVariant(id, kind, text);
+  if (kind === "aicache") return withLock(id, async () => {
+    const target = statementPath(id, kind);
+    await plainPath(target);
+    await atomicWrite(target, text);
+    await touchUnlocked(id);
+    return true;
+  });
   const name = fileKindToName(kind);
   if (!name) throw new Error(`Unknown file kind: ${kind}`);
   await store.writeText(path.join(store.problemDir(id), name), content);
   await touch(id);
   return true;
+}
+
+const statementKinds = new Set(["statement", "statementEn", "statementVi", "aicache"]);
+const transactionFiles = new Set(["meta.json", ...Array.from(statementKinds, (kind) => FILE_KINDS[kind])]);
+const journalName = "statement-write.json";
+
+async function plainPath(target, directory = false) {
+  try {
+    const info = await fs.lstat(target);
+    if (directory ? !info.isDirectory() : !info.isFile()) {
+      throw Object.assign(new Error("Unsupported problem storage path."), { status: 400 });
+    }
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function statementPath(id, kind) {
+  return path.join(store.problemDir(id), FILE_KINDS[kind]);
+}
+
+async function readStatementFile(id, kind) {
+  const target = statementPath(id, kind);
+  return await plainPath(target) ? store.readText(target, "") : "";
+}
+
+async function atomicWrite(target, data) {
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporary, data, { flag: "wx" });
+    await fs.rename(temporary, target);
+  } finally {
+    await fs.unlink(temporary).catch(() => {});
+  }
+}
+
+// The undo journal stores original bytes (including absent files). Its removal
+// commits the write. An interrupted or rejected write is rolled back before
+// the next locked read or mutation, even in a new process.
+async function recoverStatementWrite(id) {
+  const dir = store.problemDir(id);
+  for (const parent of [path.dirname(path.dirname(PROBLEMS_DIR)), path.dirname(PROBLEMS_DIR), PROBLEMS_DIR, dir]) {
+    if (!(await plainPath(parent, true))) return;
+  }
+  const journal = path.join(dir, journalName);
+  if (!(await plainPath(journal))) return;
+  const entry = await store.readJson(journal);
+  if (entry?.version !== 1 || !Array.isArray(entry.before) || !entry.before.length) {
+    throw new Error("Invalid statement recovery journal.");
+  }
+  const before = new Map();
+  for (const item of entry.before) {
+    if (!Array.isArray(item) || item.length !== 2) throw new Error("Invalid statement recovery entry.");
+    const [name, bytes] = item;
+    if (!transactionFiles.has(name) || before.has(name) || (bytes !== null && typeof bytes !== "string")) {
+      throw new Error("Invalid statement recovery entry.");
+    }
+    const original = bytes === null ? null : Buffer.from(bytes, "base64");
+    if (original && original.toString("base64") !== bytes) throw new Error("Invalid statement recovery bytes.");
+    before.set(name, original);
+  }
+  for (const [name, original] of before) {
+    const target = path.join(dir, name);
+    const exists = await plainPath(target);
+    if (original === null) {
+      if (exists) await fs.unlink(target);
+    } else if (!exists || !original.equals(await fs.readFile(target))) {
+      await atomicWrite(target, original);
+    }
+  }
+  await fs.unlink(journal);
+}
+
+async function writeStatementTransaction(id, changes) {
+  const dir = store.problemDir(id);
+  const journal = path.join(dir, journalName);
+  const before = [];
+  const writes = [];
+  for (const [name, text] of Object.entries(changes)) {
+    const target = path.join(dir, name);
+    const original = (await plainPath(target)) ? await fs.readFile(target) : null;
+    const next = text === null ? null : Buffer.from(text);
+    if (next ? original?.equals(next) : original === null) continue;
+    before.push([name, original?.toString("base64") ?? null]);
+    writes.push([target, next]);
+  }
+  if (!writes.length) return;
+  await atomicWrite(journal, JSON.stringify({ version: 1, before }));
+  try {
+    for (const [target, next] of writes) {
+      if (next === null) await fs.unlink(target);
+      else await atomicWrite(target, next);
+    }
+    await fs.unlink(journal);
+  } catch (error) {
+    // If rollback itself fails, keep the journal so the next access retries it.
+    await recoverStatementWrite(id);
+    throw error;
+  }
+}
+
+function statementConflict() {
+  return Object.assign(new Error("The statement changed. Reload the problem and try again."), { status: 409 });
+}
+
+async function checkStatementPrecondition(id, { expectedStatementHash, expectedStatementRevision }, current) {
+  if (expectedStatementRevision !== undefined) {
+    const meta = await readRawMeta(id);
+    if ((meta?.statementRevision || "") !== expectedStatementRevision) throw statementConflict();
+  }
+  if (expectedStatementHash !== undefined) {
+    const statement = current ?? await readStatementFile(id, "statement");
+    if (statementHash(statement) !== expectedStatementHash) throw statementConflict();
+  }
+}
+
+async function replaceStatement(id, statement, { sourceLanguage, ...precondition } = {}) {
+  if (sourceLanguage !== undefined && !["", "en", "vi"].includes(sourceLanguage)) {
+    throw Object.assign(new Error("Invalid statement source language."), { status: 400 });
+  }
+  return withLock(id, async () => {
+    const current = await readStatementFile(id, "statement");
+    await checkStatementPrecondition(id, precondition, current);
+    const meta = (await readRawMeta(id)) ?? {};
+    const previousLanguage = meta.statementSourceLanguage || "";
+    const language = sourceLanguage ?? previousLanguage;
+    const changed = current !== statement;
+    if (!changed && language === previousLanguage) return { statementRevision: meta.statementRevision || "" };
+    const statementRevision = randomUUID();
+    const nextMeta = { ...meta, statementRevision, statementSourceLanguage: language, updatedAt: nowIso() };
+    if (changed) nextMeta.analysis = null;
+    await writeStatementTransaction(id, {
+      [FILE_KINDS.statement]: statement,
+      [FILE_KINDS.statementEn]: language === "en" ? statement : "",
+      [FILE_KINDS.statementVi]: language === "vi" ? statement : "",
+      "meta.json": JSON.stringify(nextMeta, null, 2),
+      [FILE_KINDS.aicache]: null
+    });
+    return { statementRevision };
+  });
+}
+
+async function saveStatementVariant(id, kind, text, precondition = {}) {
+  if (kind !== "statementEn" && kind !== "statementVi") throw new Error("Invalid statement variant.");
+  return withLock(id, async () => {
+    await checkStatementPrecondition(id, precondition);
+    const target = statementPath(id, kind);
+    await plainPath(target);
+    await atomicWrite(target, text);
+    await touchUnlocked(id);
+    return true;
+  });
+}
+
+async function statementWorkspace(id) {
+  return withLock(id, async () => {
+    const [problem, statement, statementEn, statementVi] = await Promise.all([
+      readMetaUnlocked(id), ...["statement", "statementEn", "statementVi"].map((kind) => readStatementFile(id, kind))
+    ]);
+    const tests = await listTestsUnlocked(id, { problem, statement });
+    return { problem, statement, statementEn, statementVi, tests };
+  });
+}
+
+async function statementProcessingSnapshot(id, { readCache = false } = {}) {
+  return withLock(id, async () => {
+    const [meta, statement, cache] = await Promise.all([
+      readMetaUnlocked(id), readStatementFile(id, "statement"), readCache ? readStatementFile(id, "aicache") : ""
+    ]);
+    return { meta, statement, cache };
+  });
+}
+
+async function saveStatementAnalysis(id, { statement, revision, analysis, cache }) {
+  return withLock(id, async () => {
+    const meta = await readRawMeta(id);
+    if (!meta || (meta.statementRevision || "") !== revision || await readStatementFile(id, "statement") !== statement) {
+      throw statementConflict();
+    }
+    if (!analysis) return;
+    const next = { ...meta, analysis, updatedAt: nowIso() };
+    if (analysis.source && !meta.source) next.source = analysis.source;
+    if (analysis.difficulty && (!meta.difficulty || meta.difficulty === "unrated")) next.difficulty = analysis.difficulty;
+    if (analysis.tags?.length && !meta.tags?.length) next.tags = analysis.tags;
+    if (analysis.tags?.[0] && !meta.topic) next.topic = analysis.tags[0];
+    await writeStatementTransaction(id, {
+      "meta.json": JSON.stringify(next, null, 2),
+      ...(cache ? { [FILE_KINDS.aicache]: cache } : {})
+    });
+  });
 }
 
 // Bump updatedAt, but THROTTLED: autosave calls setFile (→ touch) on every
@@ -289,9 +522,9 @@ async function touchUnlocked(id, { force = false } = {}) {
   const now = Date.now();
   if (!force && now - (lastTouch.get(id) || 0) < TOUCH_MIN_MS) return;
   lastTouch.set(id, now);
-  const meta = await readMeta(id);
+  const meta = await readMetaUnlocked(id);
   meta.updatedAt = nowIso();
-  await writeMeta(id, meta);
+  await writeMetaUnlocked(id, meta);
 }
 
 async function touch(id, opts) {
@@ -371,8 +604,10 @@ async function testInfo(id, testId, testsMeta, problemMeta) {
   };
 }
 
-async function listTests(id) {
-  const [problemMeta, testsMeta, ids, statement] = await Promise.all([readMeta(id), readTestsMeta(id), listTestIds(id), getFile(id, "statement")]);
+async function listTestsUnlocked(id, { problem, statement } = {}) {
+  const [problemMeta, testsMeta, ids, source] = await Promise.all([
+    problem ?? readMetaUnlocked(id), readTestsMeta(id), listTestIds(id), statement ?? readStatementFile(id, "statement")
+  ]);
   return Promise.all(ids.map(async (testId) => {
     await testPaths.rejectLinks(id, testId);
     const [info, input, expected] = await Promise.all([
@@ -384,9 +619,13 @@ async function listTests(id) {
       id: testId, name: info.name, reason: info.reason, generatedBy: info.generatedBy,
       category: info.category, provenance: info.provenance, statementHash: info.statementHash, input, expected
     };
-    test.oracle = oracleTrust.read(test, testsMeta[testId] && testsMeta[testId].oracle, statement);
+    test.oracle = oracleTrust.read(test, testsMeta[testId] && testsMeta[testId].oracle, source);
     return test;
   }));
+}
+
+async function listTests(id) {
+  return withLock(id, () => listTestsUnlocked(id));
 }
 
 async function writeTestFiles(id, testId, input, expected) {
@@ -412,8 +651,8 @@ async function addTests(id, items = []) {
   return withLock(id, async () => {
     const ids = await listTestIds(id);
     const testsMeta = await readTestsMeta(id);
-    const statement = await getFile(id, "statement");
-    const problemMeta = await readMeta(id);
+    const statement = await readStatementFile(id, "statement");
+    const problemMeta = await readMetaUnlocked(id);
     let next = maxNumericId(ids) + 1;
     let count = ids.length;
     const added = [];
@@ -510,7 +749,7 @@ async function trustTest(id, testId, { method, contentHash } = {}) {
   testPaths.assertTestId(testId);
   if (method !== "user-reviewed" || typeof contentHash !== "string") throw Object.assign(new Error("Explicit user review and current content hash required."), { status: 400 });
   return withLock(id, async () => {
-    const test = (await listTests(id)).find(t => t.id === testId);
+    const test = (await listTestsUnlocked(id)).find(t => t.id === testId);
     if (!test) throw Object.assign(new Error("Test case not found."), { status: 404 });
     if (contentHash !== oracleTrust.contentHash(test)) throw Object.assign(new Error("Test changed since review; reload and review again."), { status: 409 });
     const metadata = await readTestsMeta(id);
@@ -558,7 +797,7 @@ function capSnapshotText(value) {
 async function recordRun(id, entry) {
   return withLock(id, async () => {
     const at = entry.at || nowIso();
-    const meta = await readMeta(id);
+    const meta = await readMetaUnlocked(id);
 
     // Lightweight index kept in meta.json (used for list/lastVerdict/quick timeline).
     const record = {
@@ -585,7 +824,7 @@ async function recordRun(id, entry) {
     if (meta.history.length > LIMITS.historyLimit) meta.history = meta.history.slice(0, LIMITS.historyLimit);
     if (entry.verdict) meta.lastVerdict = entry.verdict;
     meta.updatedAt = at;
-    await writeMeta(id, meta);
+    await writeMetaUnlocked(id, meta);
 
     return record;
   });
@@ -605,6 +844,11 @@ module.exports = {
   duplicateProblem,
   getFile,
   setFile,
+  replaceStatement,
+  saveStatementVariant,
+  statementWorkspace,
+  statementProcessingSnapshot,
+  saveStatementAnalysis,
   touch,
   listTests,
   addTest,
