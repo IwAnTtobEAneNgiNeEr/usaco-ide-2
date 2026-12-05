@@ -18,14 +18,21 @@
     "frontend/test/statement-contract.test.mjs",
     "frontend/test/sample-extract.test.mjs",
     "frontend/test/bootstrap-navigation.test.mjs",
-    "docs/problemimport.md"
+    "docs/problemimport.md",
+    "backend/src/routes/files.js",
+    "backend/src/routes/ai.js",
+    "frontend/src/api.js",
+    "backend/test/statement-atomic-route.test.js",
+    "backend/test/statement-analysis-race.test.js"
   ],
   "goal": "Preserve canonical statements and language variants across edits, translation and reload",
   "acceptance": [
     "Reproduce source overwrite and metadata loss before implementation",
     "Canonical source remains intact across translation and variant edits with fenced sample integrity",
     "Reject stale asynchronous responses and preserve current UI translation retry behavior",
-    "Preserve legacy data and content-bound sample trust"
+    "Preserve legacy data and content-bound sample trust",
+    "Source replacement, language and invalidation recover consistently after interruption; concurrent stale variant and analysis writes are rejected",
+    "No-op saves preserve canonical CRLF bytes and trusted receipts; OCR and navigation retain initiating problem context"
   ],
   "requiredChecks": [
     "repo-static",
