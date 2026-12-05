@@ -16,12 +16,21 @@ function fencedBlocks(text) {
   const blocks = [];
   let open = null;
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
-    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    let content = line;
+    let quoteDepth = 0;
+    while (!open || quoteDepth < open.quoteDepth) {
+      const quote = /^ {0,3}>[ \t]?/.exec(content);
+      if (!quote) break;
+      content = content.slice(quote[0].length);
+      quoteDepth += 1;
+    }
+    const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
     if (!open) {
       if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
-        open = { marker: fence[1], lines: [line] };
+        open = { marker: fence[1], quoteDepth, lines: [line] };
       }
     } else {
+      if (quoteDepth !== open.quoteDepth) return null;
       open.lines.push(line);
       if (fence && fence[1].startsWith(open.marker) && !fence[2].trim()) {
         blocks.push(open.lines.join("\n"));

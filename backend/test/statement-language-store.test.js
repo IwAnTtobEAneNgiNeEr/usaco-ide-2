@@ -101,3 +101,93 @@ test("variant writes preserve sample receipts and canonical edits invalidate the
   assert.equal(after[0].contentHash, before[0].contentHash);
   assert.deepEqual(after[1], before[1]);
 });
+
+test("replacing the canonical source retires the previous translation and analysis", async () => {
+  const { id } = await store.createProblem({ title: "Synthetic derived statement data", statement, statementSourceLanguage: "en" });
+  const priorAnalysis = { summary: "Analysis of the sum statement" };
+  await store.setFile(id, "statementVi", statement.replace("# Sum", "# Tổng"));
+  await store.updateProblem(id, { analysis: priorAnalysis });
+  assert.deepEqual((await store.readMeta(id)).analysis, priorAnalysis);
+
+  const replacement = statement.replace("# Sum", "# Product").replace("\n3\n", "\n2\n");
+  await store.setFile(id, "statement", replacement);
+
+  assert.equal(await store.getFile(id, "statement"), replacement);
+  assert.equal(await store.getFile(id, "statementVi"), "");
+  assert.equal((await store.readMeta(id)).analysis, null);
+});
+
+// Exercise the real router handlers with in-memory requests and responses.
+function dispatch(router, routePath, method, { params = {}, body }) {
+  const route = router.stack.find(({ route }) => route?.path === routePath && route.methods[method]).route;
+  return new Promise((resolve, reject) => {
+    const req = { method: method.toUpperCase(), params, body };
+    const res = {
+      statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      json(data) { resolve({ status: this.statusCode, data }); }
+    };
+    route.dispatch(req, res, (error) => {
+      if (error?.status) resolve({ status: error.status });
+      else reject(error || new Error(`No response for ${req.method} ${routePath}`));
+    });
+  });
+}
+
+test("a late variant write from another tab cannot attach to a replaced source", async () => {
+  const router = require("../src/routes/files");
+  const { statementHash } = require("../src/trustLayer");
+  const { id } = await store.createProblem({ title: "Synthetic concurrent translation", statement });
+  const params = { id };
+  const oldVariant = statement.replace("# Sum", "# Tổng");
+  const replacement = "# Different synthetic source";
+  const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement } });
+  assert.equal(changed.status, 200);
+
+  // Proposed precondition on the existing endpoint. The current handler
+  // ignores it and accepts this late result for the original source.
+  const late = await dispatch(router, "/:id/statementVi", "put", {
+    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement) }
+  });
+  assert.equal(await store.getFile(id, "statement"), replacement);
+  assert.equal(await store.getFile(id, "statementVi"), "");
+  assert.equal(late.status, 409);
+});
+
+test("AI process cannot persist analysis or metadata after its source has been replaced", async (t) => {
+  const router = require("../src/routes/ai");
+  const ai = require("../src/ai");
+  const settingsStore = require("../src/settingsStore");
+  const verifyTests = require("../src/verifyTests");
+  const { id } = await store.createProblem({ title: "Synthetic delayed analysis", statement });
+  let finishAnalysis;
+  let startAnalysis;
+  const started = new Promise((resolve) => { startAnalysis = resolve; });
+  const delayed = new Promise((resolve) => { finishAnalysis = resolve; });
+  t.mock.method(settingsStore, "getAiSettings", async () => ({ apiKey: "synthetic-fixture" }));
+  t.mock.method(settingsStore, "getSettings", async () => ({}));
+  t.mock.method(ai, "analyzeStatement", ({ statement: input }) => {
+    startAnalysis(input);
+    return delayed;
+  });
+  t.mock.method(ai, "generateTests", async () => ({ tests: [], notes: [] }));
+  t.mock.method(verifyTests, "verifyWithReference", async () => ({}));
+
+  const pending = dispatch(router, "/process", "post", {
+    body: { problemId: id, statement, code: "// fixture", regen: true }
+  });
+  try {
+    const input = await Promise.race([started, pending.then(() => assert.fail("AI process finished before analysis started"))]);
+    assert.equal(input, statement);
+    await store.setFile(id, "statement", "# Different synthetic source");
+  } finally {
+    finishAnalysis({ summary: "Old analysis", source: "Old source", difficulty: "easy", tags: ["old-topic"] });
+    await pending;
+  }
+
+  const { analysis, source, difficulty, tags, topic } = await store.readMeta(id);
+  assert.deepEqual({ analysis, source, difficulty, tags, topic }, {
+    analysis: null, source: "", difficulty: "unrated", tags: [], topic: ""
+  });
+  assert.equal(await store.getFile(id, "aicache"), "");
+});

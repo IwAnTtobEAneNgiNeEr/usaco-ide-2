@@ -244,15 +244,36 @@ app.refreshProblems = async () => {
 };
 
 let problemLoad = 0;
-app.clearEditor = () => {
-  problemLoad += 1;
+async function flushStatementBeforeNavigation(requestedLoad) {
+  while (requestedLoad === problemLoad && app.state.currentId) {
+    const pending = app.waitForStatementWrites(app.state.currentId);
+    if (pending) await pending;
+    else if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+    else break;
+  }
+}
+
+app.clearEditor = async () => {
+  const requestedLoad = ++problemLoad;
+  try {
+    await flushStatementBeforeNavigation(requestedLoad);
+  } catch (err) {
+    if (requestedLoad === problemLoad) {
+      if (app.state.meta) app.el.currentTitle.textContent = app.state.meta.title;
+      app.toast(err.message, "err");
+    }
+    return;
+  }
+  if (requestedLoad !== problemLoad) return;
   app.state.currentId = null;
   app.state.meta = null;
+  app.setStatementVariants({});
   app.state.canvasScene = null;
   app.state.showIllustration = false;
   app.el.editorShell.classList.add("hidden");
   app.el.editorEmpty.classList.remove("hidden");
-  app.el.currentTitle.textContent = "Chưa chọn bài";
+  // Journey sets the localized Home title and selects the Xưởng view before it is shown.
+  if (!app.goHome) app.el.currentTitle.textContent = "Chưa chọn bài";
   app.el.btnRun.disabled = true;
   app.el.btnJudge.disabled = true;
   if (app.refreshSynthAvail) app.refreshSynthAvail();
@@ -278,16 +299,23 @@ app.selectProblem = (id) => app.loadProblem(id);
 app.loadProblem = async (id) => {
   const requestedLoad = ++problemLoad;
   try {
-    if (app.state.currentId) {
-      await app.waitForStatementWrites(app.state.currentId);
-      if (requestedLoad !== problemLoad) return;
-      if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
-    }
+    await flushStatementBeforeNavigation(requestedLoad);
     await app.waitForStatementWrites(id);
     if (requestedLoad !== problemLoad) return;
     // One bundled request (meta + files + tests) instead of seven.
-    const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = await api.getWorkspace(id);
-    if (requestedLoad !== problemLoad) return;
+    let workspace;
+    while (true) {
+      const previous = id === app.state.currentId ? { ...app.state.statementVariants } : null;
+      workspace = await api.getWorkspace(id);
+      if (requestedLoad !== problemLoad) return;
+      await flushStatementBeforeNavigation(requestedLoad);
+      if (requestedLoad !== problemLoad) return;
+      // A reload of the current problem may have fetched bytes from before the flush.
+      if (!previous || ["canonical", "en", "vi", "sourceLanguage"].every(
+        (key) => previous[key] === app.state.statementVariants[key]
+      )) break;
+    }
+    const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = workspace;
     app.state.currentId = id;
     app.state.meta = problem;
     app.state.canvasScene = null;
@@ -1292,7 +1320,7 @@ async function boot() {
     } catch { /* private mode */ }
     if (!target && list.length) target = list[0].id; // list is updatedAt-desc
     if (target) await app.loadProblem(target);
-    else app.clearEditor();
+    else await app.clearEditor();
   }
 
   // Workspace environment — restore the saved workspace and apply it as the
