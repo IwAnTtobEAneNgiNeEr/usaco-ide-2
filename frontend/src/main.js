@@ -255,10 +255,13 @@ async function flushStatementBeforeNavigation(requestedLoad) {
 
 app.clearEditor = async () => {
   const requestedLoad = ++problemLoad;
+  app.state._problemNavigationVersion = requestedLoad;
+  app.state._problemNavigationPending = true;
   try {
     await flushStatementBeforeNavigation(requestedLoad);
   } catch (err) {
     if (requestedLoad === problemLoad) {
+      app.state._problemNavigationPending = false;
       if (app.state.meta) app.el.currentTitle.textContent = app.state.meta.title;
       app.toast(err.message, "err");
     }
@@ -278,6 +281,7 @@ app.clearEditor = async () => {
   app.el.btnJudge.disabled = true;
   if (app.refreshSynthAvail) app.refreshSynthAvail();
   renderProblems(app);
+  app.state._problemNavigationPending = false;
 };
 
 function resetOutput() {
@@ -298,6 +302,8 @@ app.selectProblem = (id) => app.loadProblem(id);
 
 app.loadProblem = async (id) => {
   const requestedLoad = ++problemLoad;
+  app.state._problemNavigationVersion = requestedLoad;
+  app.state._problemNavigationPending = true;
   try {
     await flushStatementBeforeNavigation(requestedLoad);
     await app.waitForStatementWrites(id);
@@ -355,6 +361,8 @@ app.loadProblem = async (id) => {
     await app.applyStatementLanguage?.();
   } catch (err) {
     if (requestedLoad === problemLoad) app.toast(err.message, "err");
+  } finally {
+    if (requestedLoad === problemLoad) app.state._problemNavigationPending = false;
   }
 };
 

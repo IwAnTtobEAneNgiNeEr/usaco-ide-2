@@ -1067,9 +1067,13 @@ function captureOcrTarget(app) {
   const active = app.state.activeStatementLanguage;
   const value = app.el.ioStatement.value;
   const editVersion = app.state._statementEditVersion || 0;
+  const viewVersion = app.state._statementViewVersion || 0;
+  const navigation = app.state._problemNavigationVersion || 0;
   const isOpen = () => id === app.state.currentId && variants === app.state.statementVariants;
   const isCurrent = () => isOpen() && active === app.state.activeStatementLanguage && value === app.el.ioStatement.value
-    && (app.state._statementEditVersion || 0) === editVersion;
+    && (app.state._statementEditVersion || 0) === editVersion
+    && (app.state._statementViewVersion || 0) === viewVersion
+    && (app.state._problemNavigationVersion || 0) === navigation && !app.state._problemNavigationPending;
   return { id, value, isOpen, isCurrent };
 }
 

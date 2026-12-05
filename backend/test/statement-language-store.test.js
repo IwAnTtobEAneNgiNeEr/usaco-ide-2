@@ -398,3 +398,12 @@ test("judge capture completes with the problem's metadata and trusted tests", as
     else delete require.cache[judgeStatePath];
   }
 });
+
+test("a problem without a special checker does not read a legacy checker path", async () => {
+  const { id } = await store.createProblem({ title: "Synthetic unused checker", usesChecker: false });
+  const checkerPath = path.join(root, "workspace", "problems", id, require("../src/config").FILE_KINDS.checker);
+  await fs.mkdir(checkerPath);
+  const snapshot = await store.judgeSnapshot(id);
+  assert.equal(snapshot.meta.usesChecker, false);
+  assert.equal(snapshot.checker, null);
+});
