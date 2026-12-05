@@ -477,10 +477,11 @@ async function saveStatementVariant(id, kind, text, precondition = {}) {
 // readers from an already locked capture would deadlock the lock queue.
 async function judgeSnapshot(id) {
   return withLock(id, async () => {
-    const [meta, code, tests, input, expected, checker] = await Promise.all([
+    const [meta, code, tests, input, expected] = await Promise.all([
       readMetaUnlocked(id), getFileUnlocked(id, "code"), listTestsUnlocked(id),
-      getFileUnlocked(id, "input"), getFileUnlocked(id, "expected"), getFileUnlocked(id, "checker")
+      getFileUnlocked(id, "input"), getFileUnlocked(id, "expected")
     ]);
+    const checker = meta.usesChecker ? await getFileUnlocked(id, "checker") : null;
     return { meta, code, tests, input, expected, checker };
   });
 }

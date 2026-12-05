@@ -286,11 +286,14 @@ export function initLanguage(app) {
   let statementRequest = 0;
   app.applyStatementLanguage = async () => {
     const request = ++statementRequest;
+    app.state._statementViewVersion = (app.state._statementViewVersion || 0) + 1;
     const id = app.state.currentId;
     if (!id) return;
     const variants = app.state.statementVariants;
     const value = field.value;
-    const isCurrent = () => request === statementRequest && isOpen(id, variants) && field.value === value;
+    const editVersion = app.state._statementEditVersion || 0;
+    const isCurrent = () => request === statementRequest && isOpen(id, variants) && field.value === value
+      && (app.state._statementEditVersion || 0) === editVersion;
     const display = (language, text) => {
       app.state.activeStatementLanguage = language;
       field.value = text;

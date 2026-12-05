@@ -554,6 +554,65 @@ test("OCR started with no problem is discarded if the learner edits the created 
   assert.deepEqual(ui.writes, []);
 });
 
+test("OCR cannot supersede a learner's pending navigation when no problem is open", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, {
+    createProblem: () => ({ problem: { id: "synthetic" } }),
+    async beforeWorkspace(id) {
+      if (id === "other") { started.resolve(); await release.promise; }
+    }
+  });
+  ui.mountLifecycle();
+  ui.app.refreshProblems = async () => {};
+  ui.app.state.currentId = null;
+  const navigating = ui.app.loadProblem("other");
+  await started.promise;
+  ui.el.imageFile.files = [image];
+  await ui.el.imageFile.emit("change");
+  release.resolve();
+  await navigating;
+  assert.equal(ui.app.state.currentId, "other");
+  assert.equal(ui.field.value, ui.other.statement);
+  assert.equal(ui.requests.filter(({ url }) => url === "/api/ai/ocr").length, 0);
+});
+
+test("OCR is discarded after switching language away and back", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, { saved: { statementVi: vietnamese }, ocr() { started.resolve(); return release.promise; } });
+  ui.el.imageFile.files = [image];
+  const pending = ui.el.imageFile.emit("change");
+  await started.promise;
+  await ui.app.applyStatementLanguage();
+  assert.equal(ui.field.value, vietnamese);
+  await ui.showSource();
+  assert.equal(ui.field.value, english);
+  release.resolve({ markdown: "Late OCR result" });
+  await pending;
+  assert.equal(ui.field.value, english);
+  assert.equal(ui.disk.statement, english);
+  assert.deepEqual(ui.writes, []);
+});
+
+test("translation is discarded after an edit and undo while its request is pending", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, { translate() { started.resolve(); return release.promise; } });
+  const pending = ui.app.applyStatementLanguage();
+  await started.promise;
+  const original = ui.field.value;
+  ui.field.value = original + "\nLearner edit";
+  await ui.field.emit("input");
+  ui.field.value = original;
+  await ui.field.emit("input");
+  release.resolve({ statement: vietnamese });
+  await pending;
+  assert.equal(ui.field.value, original);
+  assert.equal(ui.disk.statementVi, "");
+  assert.deepEqual(ui.writes, []);
+});
+
 for (const event of ["opening another problem", "typing an edit", "selecting source mode"]) {
   test(`late statement translation is discarded after ${event}`, async (t) => {
     let finish;
