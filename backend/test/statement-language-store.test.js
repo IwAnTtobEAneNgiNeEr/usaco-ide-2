@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { statementHash } = require("../src/trustLayer");
 
 // Adapted from PR #17 (cb391716). These fixtures use the store directly.
 const statement = "# Sum\n\nSample Input\n```\n1 2\n```\n\nSample Output\n```\n3\n```";
@@ -84,12 +85,15 @@ test("variant writes preserve sample receipts and canonical edits invalidate the
   const { id } = await store.createProblem({ title: "Synthetic sample trust", origin: "imported", statement });
   await store.addTest(id, { input: "1 2\n", expected: "3\n", generatedBy: "ai" });
   await store.addTest(id, { input: "1 2\n", expected: "9\n", generatedBy: "ai" });
+  const reviewed = await store.addTest(id, { input: "3 4\n", expected: "7\n", generatedBy: "ai" });
+  await store.trustTest(id, reviewed.id, { method: "user-reviewed", contentHash: reviewed.oracle.contentHash });
   const before = (await store.listTests(id)).map(({ oracle }) => oracle);
   assert.equal(before[0].state, "trusted");
   assert.equal(before[0].method, "statement-sample");
   assert.ok(before[0].contentHash);
   assert.ok(before[0].statementHash);
   assert.equal(before[1].state, "candidate");
+  assert.equal(before[2].method, "user-reviewed");
 
   await store.setFile(id, "statementVi", statement.replace("# Sum", "# Tổng").replace("\n3\n", "\n9\n"));
   assert.equal(await store.getFile(id, "statement"), statement);
@@ -100,6 +104,7 @@ test("variant writes preserve sample receipts and canonical edits invalidate the
   assert.equal(after[0].state, "candidate");
   assert.equal(after[0].contentHash, before[0].contentHash);
   assert.deepEqual(after[1], before[1]);
+  assert.deepEqual(after[2], before[2]);
 });
 
 test("replacing the canonical source retires the previous translation and analysis", async () => {
@@ -136,22 +141,88 @@ function dispatch(router, routePath, method, { params = {}, body }) {
 
 test("a late variant write from another tab cannot attach to a replaced source", async () => {
   const router = require("../src/routes/files");
-  const { statementHash } = require("../src/trustLayer");
-  const { id } = await store.createProblem({ title: "Synthetic concurrent translation", statement });
+  const { id, statementRevision } = await store.createProblem({ title: "Synthetic concurrent translation", statement });
   const params = { id };
   const oldVariant = statement.replace("# Sum", "# Tổng");
   const replacement = "# Different synthetic source";
   const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement } });
   assert.equal(changed.status, 200);
 
-  // Proposed precondition on the existing endpoint. The current handler
-  // ignores it and accepts this late result for the original source.
   const late = await dispatch(router, "/:id/statementVi", "put", {
     params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement) }
   });
   assert.equal(await store.getFile(id, "statement"), replacement);
   assert.equal(await store.getFile(id, "statementVi"), "");
   assert.equal(late.status, 409);
+
+  const fresh = await dispatch(router, "/:id/statementVi", "put", {
+    params, body: { statementVi: "# Nguồn mới", expectedStatementHash: statementHash(replacement) }
+  });
+  assert.equal(fresh.status, 200);
+  assert.equal(await store.getFile(id, "statementVi"), "# Nguồn mới");
+
+  await store.setFile(id, "statement", statement);
+  const afterRestore = await dispatch(router, "/:id/statementVi", "put", {
+    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision }
+  });
+  assert.equal(afterRestore.status, 409);
+  assert.equal(await store.getFile(id, "statementVi"), "");
+});
+
+test("rejected and interrupted replacements recover the exact previous files before retry", async (t) => {
+  const router = require("../src/routes/files");
+  const canonical = statement.replaceAll("\n", "\r\n");
+  const { id } = await store.createProblem({ title: "Synthetic recovery", statement: canonical, statementSourceLanguage: "en" });
+  await store.setFile(id, "statementEn", canonical);
+  await store.setFile(id, "statementVi", "# Bản dịch cũ");
+  await store.setFile(id, "aicache", "{\"legacy\":true}");
+  await store.updateProblem(id, { analysis: { summary: "Original analysis" } });
+  const dir = path.join(root, "workspace", "problems", id);
+  const files = ["statement.md", "statement.en.md", "statement.vi.md", "meta.json", "aicache.json"];
+  const snapshot = () => Promise.all(files.map((name) => fs.readFile(path.join(dir, name))));
+  const original = await snapshot();
+  const params = { id };
+  const replacement = "# Đề mới";
+  const body = { statement: replacement, statementSourceLanguage: "vi", expectedStatementHash: statementHash(canonical) };
+  const canonicalPath = path.join(dir, files[0]);
+  const metaPath = path.join(dir, "meta.json");
+  const journalPath = path.join(dir, "statement-write.json");
+  const rename = fs.rename;
+  let writesToSource = 0;
+  let interruptedRollback = false;
+  t.mock.method(fs, "rename", async (from, to) => {
+    if (to === canonicalPath) {
+      writesToSource += 1;
+      if (writesToSource === 2 && interruptedRollback) throw new Error("Synthetic interrupted rollback");
+    }
+    if (to === metaPath) throw new Error("Synthetic metadata commit failure");
+    return rename(from, to);
+  });
+
+  await assert.rejects(dispatch(router, "/:id/statement", "put", { params, body }), /metadata commit failure/);
+  assert.deepEqual(await snapshot(), original);
+  await assert.rejects(fs.stat(journalPath), { code: "ENOENT" });
+
+  writesToSource = 0;
+  interruptedRollback = true;
+  await assert.rejects(dispatch(router, "/:id/statement", "put", { params, body }), /interrupted rollback/);
+  assert.equal(await fs.readFile(canonicalPath, "utf8"), replacement, "failure left a partially applied write");
+  assert.equal(JSON.parse(await fs.readFile(journalPath, "utf8")).version, 1);
+  fs.rename.mock.restore();
+
+  assert.equal(await store.getFile(id, "statementVi"), "# Bản dịch cũ", "the first locked reader recovers the journal");
+  assert.deepEqual(await snapshot(), original);
+  await assert.rejects(fs.stat(journalPath), { code: "ENOENT" });
+
+  const saved = await dispatch(router, "/:id/statement", "put", { params, body });
+  assert.equal(saved.status, 200);
+  const workspace = await store.statementWorkspace(id);
+  assert.equal(workspace.statement, replacement);
+  assert.equal(workspace.problem.statementSourceLanguage, "vi");
+  assert.equal(workspace.problem.analysis, null);
+  assert.equal(workspace.statementEn, "");
+  assert.equal(workspace.statementVi, replacement);
+  assert.equal(await store.getFile(id, "aicache"), "");
 });
 
 test("AI process cannot persist analysis or metadata after its source has been replaced", async (t) => {
@@ -176,18 +247,67 @@ test("AI process cannot persist analysis or metadata after its source has been r
   const pending = dispatch(router, "/process", "post", {
     body: { problemId: id, statement, code: "// fixture", regen: true }
   });
+  let result;
   try {
     const input = await Promise.race([started, pending.then(() => assert.fail("AI process finished before analysis started"))]);
     assert.equal(input, statement);
     await store.setFile(id, "statement", "# Different synthetic source");
   } finally {
     finishAnalysis({ summary: "Old analysis", source: "Old source", difficulty: "easy", tags: ["old-topic"] });
-    await pending;
+    result = await pending;
   }
+  assert.equal(result.status, 409);
 
   const { analysis, source, difficulty, tags, topic } = await store.readMeta(id);
   assert.deepEqual({ analysis, source, difficulty, tags, topic }, {
     analysis: null, source: "", difficulty: "unrated", tags: [], topic: ""
   });
+  assert.equal(await store.getFile(id, "aicache"), "");
+});
+
+test("AI processing keeps exact-source cache and preserves metadata edited during analysis", async (t) => {
+  const router = require("../src/routes/ai");
+  const ai = require("../src/ai");
+  const settingsStore = require("../src/settingsStore");
+  const verifyTests = require("../src/verifyTests");
+  const canonical = statement.replaceAll("\n", "\r\n");
+  const { id } = await store.createProblem({ title: "Synthetic exact cache", statement: canonical });
+  const analysis = { summary: "Analysis", source: "AI suggestion", difficulty: "medium", tags: ["suggested-topic"] };
+  t.mock.method(settingsStore, "getAiSettings", async () => ({ apiKey: "synthetic-fixture" }));
+  t.mock.method(settingsStore, "getSettings", async () => ({}));
+  const analyze = t.mock.method(ai, "analyzeStatement", async () => {
+    await store.updateProblem(id, { source: "Manual source", tags: ["manual-tag"] });
+    return analysis;
+  });
+  const generateTests = t.mock.method(ai, "generateTests", async () => ({ tests: [], notes: [] }));
+  t.mock.method(verifyTests, "verifyWithReference", async () => ({}));
+  const process = (text, options = {}) => dispatch(router, "/process", "post", {
+    body: { problemId: id, statement: text, code: "// fixture", ...options }
+  });
+
+  assert.equal((await process(canonical)).status, 200);
+  const meta = await store.readMeta(id);
+  assert.equal(meta.source, "Manual source");
+  assert.deepEqual(meta.tags, ["manual-tag"]);
+  assert.deepEqual(meta.analysis, analysis);
+  const cache = await store.getFile(id, "aicache");
+  assert.equal(JSON.parse(cache).hash, statementHash(canonical));
+
+  await store.setFile(id, "statement", canonical);
+  assert.equal((await process(canonical)).data.cached, true);
+  assert.equal(analyze.mock.callCount(), 1);
+  assert.equal((await process(statement, { requireCurrentStatement: true })).status, 409);
+  assert.equal(analyze.mock.callCount(), 1);
+  assert.equal((await process(statement)).data.cached, undefined, "ad hoc analysis remains available without persistence");
+  assert.equal(analyze.mock.callCount(), 2);
+  assert.equal(await store.getFile(id, "aicache"), cache);
+
+  await store.setFile(id, "statement", statement);
+  generateTests.mock.mockImplementationOnce(async () => { throw new Error("Synthetic test generation failure"); });
+  const partial = await process(statement);
+  assert.equal(partial.status, 200);
+  assert.deepEqual(partial.data.analysis, analysis);
+  assert.equal(partial.data.testsError, "Synthetic test generation failure");
+  assert.deepEqual((await store.readMeta(id)).analysis, analysis);
   assert.equal(await store.getFile(id, "aicache"), "");
 });
