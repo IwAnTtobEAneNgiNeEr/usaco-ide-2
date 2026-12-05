@@ -463,11 +463,25 @@ async function saveStatementVariant(id, kind, text, precondition = {}) {
   if (kind !== "statementEn" && kind !== "statementVi") throw new Error("Invalid statement variant.");
   return withLock(id, async () => {
     await checkStatementPrecondition(id, precondition);
+    if (precondition.expectedVariantHash !== undefined &&
+        statementHash(await readStatementFile(id, kind)) !== precondition.expectedVariantHash) throw statementConflict();
     const target = statementPath(id, kind);
     await plainPath(target);
     await atomicWrite(target, text);
     await touchUnlocked(id);
     return true;
+  });
+}
+
+// Judge needs all inputs under one problem lock. Calling public, locking
+// readers from an already locked capture would deadlock the lock queue.
+async function judgeSnapshot(id) {
+  return withLock(id, async () => {
+    const [meta, code, tests, input, expected, checker] = await Promise.all([
+      readMetaUnlocked(id), getFileUnlocked(id, "code"), listTestsUnlocked(id),
+      getFileUnlocked(id, "input"), getFileUnlocked(id, "expected"), getFileUnlocked(id, "checker")
+    ]);
+    return { meta, code, tests, input, expected, checker };
   });
 }
 
@@ -496,7 +510,10 @@ async function saveStatementAnalysis(id, { statement, revision, analysis, cache 
     if (!meta || (meta.statementRevision || "") !== revision || await readStatementFile(id, "statement") !== statement) {
       throw statementConflict();
     }
-    if (!analysis) return;
+    if (!analysis) {
+      if (cache === null) await writeStatementTransaction(id, { [FILE_KINDS.aicache]: null });
+      return;
+    }
     const next = { ...meta, analysis, updatedAt: nowIso() };
     if (analysis.source && !meta.source) next.source = analysis.source;
     if (analysis.difficulty && (!meta.difficulty || meta.difficulty === "unrated")) next.difficulty = analysis.difficulty;
@@ -504,7 +521,7 @@ async function saveStatementAnalysis(id, { statement, revision, analysis, cache 
     if (analysis.tags?.[0] && !meta.topic) next.topic = analysis.tags[0];
     await writeStatementTransaction(id, {
       "meta.json": JSON.stringify(next, null, 2),
-      ...(cache ? { [FILE_KINDS.aicache]: cache } : {})
+      ...(cache !== undefined ? { [FILE_KINDS.aicache]: cache } : {})
     });
   });
 }
@@ -847,6 +864,7 @@ module.exports = {
   replaceStatement,
   saveStatementVariant,
   statementWorkspace,
+  judgeSnapshot,
   statementProcessingSnapshot,
   saveStatementAnalysis,
   touch,

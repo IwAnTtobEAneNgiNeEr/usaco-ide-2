@@ -17,6 +17,10 @@ function bindFileKind(kind, save = async (id, content) => { await problemStore.s
     if (kind.startsWith("statement") && typeof body[kind] !== "string") {
       return res.status(400).json({ error: "Statement content must be a string." });
     }
+    if (kind.startsWith("statement") && (typeof body.expectedStatementHash !== "string" ||
+        (kind !== "statement" && typeof body.expectedVariantHash !== "string"))) {
+      return res.status(428).json({ error: "Reload the problem before saving the statement." });
+    }
     const content = typeof body[kind] === "string" ? body[kind] : "";
     const details = await save(req.problemId, content, body);
     res.json({ ok: true, ...details });
@@ -30,8 +34,8 @@ bindFileKind("notes");
 bindFileKind("statement", (id, content, { statementSourceLanguage, expectedStatementHash, expectedStatementRevision }) =>
   problemStore.replaceStatement(id, content, { sourceLanguage: statementSourceLanguage, expectedStatementHash, expectedStatementRevision }));
 for (const kind of ["statementEn", "statementVi"]) {
-  bindFileKind(kind, async (id, content, { expectedStatementHash, expectedStatementRevision }) => {
-    await problemStore.saveStatementVariant(id, kind, content, { expectedStatementHash, expectedStatementRevision });
+  bindFileKind(kind, async (id, content, { expectedStatementHash, expectedStatementRevision, expectedVariantHash }) => {
+    await problemStore.saveStatementVariant(id, kind, content, { expectedStatementHash, expectedStatementRevision, expectedVariantHash });
   });
 }
 bindFileKind("mistakes");
