@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
@@ -124,7 +125,9 @@ function harness(t, {
       const id = workspace[1];
       const snapshot = { ...problems.get(id) };
       await beforeWorkspace(id);
-      return reply({ ...snapshot, problem: { id, title: id, statementSourceLanguage: snapshot.statementSourceLanguage }, tests: [] });
+      return reply({ ...snapshot, problem: {
+        id, title: id, statementSourceLanguage: snapshot.statementSourceLanguage, statementRevision: snapshot.statementRevision
+      }, tests: [] });
     }
 
     const match = /^\/api\/problems\/([^/]+)(?:\/(statement|statementEn|statementVi))?$/.exec(url);
@@ -132,9 +135,21 @@ function harness(t, {
       const [, id, kind] = match;
       const write = { id, kind, data };
       await beforeWrite(write);
+      const problem = problems.get(id);
+      const { expectedStatementHash, expectedStatementRevision, ...patch } = data;
+      const currentHash = createHash("sha256").update(problem.statement).digest("hex");
+      if ((expectedStatementHash !== undefined && expectedStatementHash !== currentHash)
+        || (expectedStatementRevision !== undefined && expectedStatementRevision !== problem.statementRevision)) {
+        return { ok: false, status: 409, text: async () => JSON.stringify({ error: "Statement changed." }) };
+      }
       writes.push(write);
-      Object.assign(problems.get(id), data);
-      return reply({ ok: true });
+      if (kind === "statement" && "statementSourceLanguage" in patch) {
+        patch.statementEn = patch.statementSourceLanguage === "en" ? patch.statement : "";
+        patch.statementVi = patch.statementSourceLanguage === "vi" ? patch.statement : "";
+        patch.statementRevision = `revision-${writes.length}`;
+      }
+      Object.assign(problem, patch);
+      return reply({ ok: true, statementRevision: patch.statementRevision });
     }
     unexpected.push({ method, url });
     throw new Error(`Unexpected mocked request ${method} ${url}`);
@@ -353,7 +368,7 @@ test("Save without edits preserves the canonical CRLF bytes used by sample recei
 
 test("a rejected source replacement preserves the last saved source and its variants", async (t) => {
   const edited = english + "\nNew source that cannot be saved.";
-  const { disk, el, field, toasts } = harness(t, {
+  const { disk, el, field, requests, toasts } = harness(t, {
     saved: { statementEn: english, statementVi: vietnamese, statementSourceLanguage: "en" },
     beforeWrite({ kind, data }) {
       if (kind === "statement" && data.statement === edited) throw new Error("Synthetic source write failure");
@@ -367,7 +382,36 @@ test("a rejected source replacement preserves the last saved source and its vari
   assert.deepEqual(disk, {
     statement: english, statementEn: english, statementVi: vietnamese, statementSourceLanguage: "en"
   });
+  assert.deepEqual(requests, [{ url: "/api/problems/synthetic/statement", data: {
+    statement: edited,
+    statementSourceLanguage: "en",
+    expectedStatementHash: createHash("sha256").update(english).digest("hex")
+  } }]);
 });
+
+for (const [label, replacement] of [["a new source", "# A new problem statement"], ["restored source bytes", english]]) {
+  test(`a translation from this tab cannot attach to ${label} after another tab saves`, async (t) => {
+    const started = deferred();
+    const translated = deferred();
+    const { app, disk, requests, toasts, writes } = harness(t, {
+      saved: { statementRevision: "original" },
+      translate() { started.resolve(); return translated.promise; }
+    });
+    const pending = app.applyStatementLanguage();
+    await started.promise;
+    disk.statement = replacement;
+    disk.statementRevision = "replacement";
+    translated.resolve({ statement: vietnamese });
+    await pending;
+
+    const request = requests.find(({ url }) => url.endsWith("/statementVi"));
+    assert.equal(request?.data.expectedStatementHash, createHash("sha256").update(english).digest("hex"));
+    assert.equal(request?.data.expectedStatementRevision, "original");
+    assert.equal(disk.statementVi, "");
+    assert.deepEqual(writes, []);
+    assert.ok(toasts.some(({ type }) => type === "err"));
+  });
+}
 
 test("whole-statement paste persists the new source before translation starts", async (t) => {
   let sourceOnRequest;

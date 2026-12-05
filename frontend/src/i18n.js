@@ -204,9 +204,10 @@ export function initLanguage(app) {
     if (app.state.currentId) await app.applyStatementLanguage?.();
   };
 
-  app.setStatementVariants = ({ statement, statementEn, statementVi, sourceLanguage }) => {
+  app.setStatementVariants = ({ statement, statementEn, statementVi, sourceLanguage, statementRevision }) => {
     app.state.statementVariants = {
       canonical: statement || "",
+      revision: statementRevision,
       sourceLanguage: ["en", "vi"].includes(sourceLanguage) ? sourceLanguage : inferLanguage(statement || ""),
       en: statementEn || "",
       vi: statementVi || ""
@@ -214,12 +215,11 @@ export function initLanguage(app) {
   };
 
   const field = app.el.ioStatement;
-  const saveVariant = (id, language, value) => language === "vi"
-    ? api.saveStatementVi(id, value) : api.saveStatementEn(id, value);
+  const saveVariant = (id, language, value, precondition) => language === "vi"
+    ? api.saveStatementVi(id, value, precondition) : api.saveStatementEn(id, value, precondition);
   const isOpen = (id, variants) => id === app.state.currentId && variants === app.state.statementVariants;
   const writes = new Map();
-  // The canonical file, mirror and metadata have separate endpoints. Order
-  // writes within this tab so a later edit can supersede an in-flight save.
+  // Order writes within this tab so a later edit can supersede an in-flight save.
   const queueWrite = (id, write) => {
     const pending = (writes.get(id) || Promise.resolve()).then(write);
     const settled = pending.catch(() => {}).finally(() => {
@@ -234,7 +234,7 @@ export function initLanguage(app) {
   app.hasUnsavedStatement = () => {
     const variants = app.state.statementVariants;
     return field.value !== app.state.savedStatement
-      || (app.isSourceStatementActive() && Boolean(variants.sourceSaveIncomplete || variants.replacementLanguage));
+      || (app.isSourceStatementActive() && Boolean(variants.replacementLanguage));
   };
   app.getStatementForAnalysis = () => app.isSourceStatementActive() && app.hasUnsavedStatement()
     ? field.value : app.getSourceStatement();
@@ -246,27 +246,32 @@ export function initLanguage(app) {
     const active = app.state.activeStatementLanguage || variants.sourceLanguage;
     const replacementLanguage = variants.replacementLanguage;
     const sourceEdit = active === variants.sourceLanguage;
+    const variantSource = { source: variants.canonical, expectedStatementRevision: variants.revision };
     return queueWrite(id, async () => {
       const previousSource = variants.sourceLanguage;
       let language = active;
       if (sourceEdit) {
         language = replacementLanguage || (variants.canonical || !value.trim() ? previousSource : inferLanguage(value));
         const other = language === "vi" ? "en" : "vi";
-        if (variants.canonical !== value || variants.sourceLanguage !== language || variants.sourceSaveIncomplete) {
-          variants.sourceSaveIncomplete = true;
-          await saveVariant(id, other, "");
+        const sourceChanged = variants.canonical !== value;
+        if (sourceChanged || variants.sourceLanguage !== language) {
+          const { statementRevision } = await api.saveStatement(id, value, {
+            source: variants.canonical, statementSourceLanguage: language, expectedStatementRevision: variants.revision
+          });
           variants[other] = "";
-          await api.saveStatement(id, value);
-          await saveVariant(id, language, value);
-          await api.updateProblem(id, { statementSourceLanguage: language });
           variants.canonical = value;
+          variants.revision = statementRevision;
           variants.sourceLanguage = language;
           variants[language] = value;
-          variants.sourceSaveIncomplete = false;
+          if (isOpen(id, variants) && app.state.meta) {
+            app.state.meta.statementSourceLanguage = language;
+            app.state.meta.statementRevision = statementRevision;
+            if (sourceChanged) app.state.meta.analysis = null;
+          }
         }
         if (variants.replacementLanguage === replacementLanguage) variants.replacementLanguage = undefined;
       } else if (variants[language] !== value) {
-        await saveVariant(id, language, value);
+        await saveVariant(id, language, value, variantSource);
         variants[language] = value;
       }
       if (isOpen(id, variants) && app.state.activeStatementLanguage === (sourceEdit ? previousSource : active)) {
@@ -303,6 +308,7 @@ export function initLanguage(app) {
 
     const source = variants.sourceLanguage;
     const original = variants.canonical;
+    const expectedStatementRevision = variants.revision;
     const target = app.state.statementLanguageMode === "source" ? source : app.state.uiLanguage;
     if (target === source || !original.trim()) {
       display(source, original);
@@ -324,15 +330,15 @@ export function initLanguage(app) {
         throw new Error(t("translateFailed", app.state.uiLanguage));
       }
       await queueWrite(id, async () => {
-        if (!isCurrent() || variants.canonical !== original) return;
-        await saveVariant(id, target, translated);
+        if (!isCurrent() || variants.canonical !== original || variants.revision !== expectedStatementRevision) return;
+        await saveVariant(id, target, translated, { source: original, expectedStatementRevision });
         variants[target] = translated;
         if (isCurrent()) display(target, translated);
       });
-    } catch {
+    } catch (error) {
       if (!isCurrent()) return;
       display(source, original);
-      const message = t("translateFailed", app.state.uiLanguage);
+      const message = error.status === 409 ? error.message : t("translateFailed", app.state.uiLanguage);
       app.el.statementStatus.textContent = message;
       app.toast?.(message, "err");
     }
