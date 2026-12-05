@@ -290,7 +290,7 @@ router.post("/process", asyncHandler(async (req, res) => {
     return res.status(400).json({ ok: false, error: "Invalid problem id." });
   }
   if (problemId && (await problemStore.problemExists(problemId))) {
-    snapshot = await problemStore.statementProcessingSnapshot(problemId, { readCache: !body.regen });
+    snapshot = await problemStore.statementProcessingSnapshot(problemId);
     if (statement == null) statement = snapshot.statement;
     if (code == null) code = await problemStore.getFile(problemId, "code");
   }
@@ -304,19 +304,8 @@ router.post("/process", asyncHandler(async (req, res) => {
     return res.status(400).json({ ok: false, error: "Statement is empty." });
   }
 
-  // Disk cache (survives restarts, unlike the in-memory LRU): keyed by statement
-  // hash so re-processing the same statement costs no tokens / no reference run.
-  // Bypassed when the user explicitly asks to regenerate (body.regen).
-  const stmtHash = statementHash(statement);
-  if (sourceBound && snapshot.cache) {
-    let saved;
-    try { saved = JSON.parse(snapshot.cache); } catch { /* regenerate unreadable cache */ }
-    if (saved?.schema === "truth-core-v2" && saved.hash === stmtHash && saved.revision === meta.statementRevision && saved.out) {
-      await problemStore.saveStatementAnalysis(problemId, { statement, revision: meta.statementRevision });
-      ai.log("Process pipeline cache hit (disk)", problemId);
-      return res.json({ ...saved.out, samples: ai.extractSamples(statement), cached: true });
-    }
-  }
+  // Results also depend on code, provider, provenance and verification
+  // settings. The old statement-only cache cannot safely identify them.
 
   ai.log("Process pipeline start", problemId || "(no id)");
 
@@ -383,9 +372,7 @@ router.post("/process", asyncHandler(async (req, res) => {
   // Check the source and write analysis, autofill and cache in one locked operation.
   if (sourceBound) {
     const revision = meta.statementRevision;
-    const cache = out.analysis && testsRes.status === "fulfilled"
-      ? JSON.stringify({ schema: "truth-core-v2", hash: stmtHash, revision, out, at: new Date().toISOString() }) : null;
-    await problemStore.saveStatementAnalysis(problemId, { statement, revision, analysis: out.analysis, cache });
+    await problemStore.saveStatementAnalysis(problemId, { statement, revision, analysis: out.analysis, cache: null });
   }
 
   ai.log("Process pipeline success", `${out.tests.length} tests, analysis=${analysisRes.status === "fulfilled"}`);

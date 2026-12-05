@@ -145,28 +145,57 @@ test("a late variant write from another tab cannot attach to a replaced source",
   const params = { id };
   const oldVariant = statement.replace("# Sum", "# Tổng");
   const replacement = "# Different synthetic source";
-  const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement } });
+  const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement, expectedStatementHash: statementHash(statement) } });
   assert.equal(changed.status, 200);
 
   const late = await dispatch(router, "/:id/statementVi", "put", {
-    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement) }
+    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedVariantHash: statementHash("") }
   });
   assert.equal(await store.getFile(id, "statement"), replacement);
   assert.equal(await store.getFile(id, "statementVi"), "");
   assert.equal(late.status, 409);
 
   const fresh = await dispatch(router, "/:id/statementVi", "put", {
-    params, body: { statementVi: "# Nguồn mới", expectedStatementHash: statementHash(replacement) }
+    params, body: { statementVi: "# Nguồn mới", expectedStatementHash: statementHash(replacement), expectedVariantHash: statementHash("") }
   });
   assert.equal(fresh.status, 200);
   assert.equal(await store.getFile(id, "statementVi"), "# Nguồn mới");
 
   await store.setFile(id, "statement", statement);
   const afterRestore = await dispatch(router, "/:id/statementVi", "put", {
-    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision }
+    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision, expectedVariantHash: statementHash("") }
   });
   assert.equal(afterRestore.status, 409);
   assert.equal(await store.getFile(id, "statementVi"), "");
+});
+
+test("statement routes require preconditions and reject stale concurrent variants", async () => {
+  const router = require("../src/routes/files");
+  const { id } = await store.createProblem({ title: "Synthetic conflict", statement });
+  const params = { id };
+  assert.equal((await dispatch(router, "/:id/statement", "put", { params, body: { statement: "stale" } })).status, 428);
+  assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { statementVi: "stale" } })).status, 428);
+  const body = { expectedStatementHash: statementHash(statement), expectedVariantHash: statementHash("") };
+  assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { ...body, statementVi: "first" } })).status, 200);
+  assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { ...body, statementVi: "second" } })).status, 409);
+  assert.equal(await store.getFile(id, "statementVi"), "first");
+});
+
+test("test generation does not reuse another provider or metadata input", async (t) => {
+  const ai = require("../src/ai");
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ tests: [], notes: [] }) } }] }) };
+  });
+  const common = { statement: "Synthetic cache isolation 2026-12-05", code: "// fixture" };
+  const settings = { apiKey: "synthetic", model: "synthetic", baseUrl: "https://one.invalid" };
+  await ai.generateTests({ ...common, settings, meta: { title: "one" } });
+  await ai.generateTests({ ...common, settings, meta: { title: "two" } });
+  await ai.generateTests({ ...common, settings: { ...settings, baseUrl: "https://two.invalid" }, meta: { title: "two" } });
+  assert.equal(requests.length, 3);
+  assert.match(requests[1].body.messages[1].content, /Title: two/);
+  assert.match(requests[2].url, /^https:\/\/two\.invalid/);
 });
 
 test("rejected and interrupted replacements recover the exact previous files before retry", async (t) => {
@@ -265,7 +294,7 @@ test("AI process cannot persist analysis or metadata after its source has been r
   assert.equal(await store.getFile(id, "aicache"), "");
 });
 
-test("AI processing keeps exact-source cache and preserves metadata edited during analysis", async (t) => {
+test("AI processing avoids stale disk cache and preserves metadata edited during analysis", async (t) => {
   const router = require("../src/routes/ai");
   const ai = require("../src/ai");
   const settingsStore = require("../src/settingsStore");
@@ -290,17 +319,16 @@ test("AI processing keeps exact-source cache and preserves metadata edited durin
   assert.equal(meta.source, "Manual source");
   assert.deepEqual(meta.tags, ["manual-tag"]);
   assert.deepEqual(meta.analysis, analysis);
-  const cache = await store.getFile(id, "aicache");
-  assert.equal(JSON.parse(cache).hash, statementHash(canonical));
+  assert.equal(await store.getFile(id, "aicache"), "");
 
   await store.setFile(id, "statement", canonical);
-  assert.equal((await process(canonical)).data.cached, true);
-  assert.equal(analyze.mock.callCount(), 1);
-  assert.equal((await process(statement, { requireCurrentStatement: true })).status, 409);
-  assert.equal(analyze.mock.callCount(), 1);
-  assert.equal((await process(statement)).data.cached, undefined, "ad hoc analysis remains available without persistence");
+  assert.equal((await process(canonical)).data.cached, undefined);
   assert.equal(analyze.mock.callCount(), 2);
-  assert.equal(await store.getFile(id, "aicache"), cache);
+  assert.equal((await process(statement, { requireCurrentStatement: true })).status, 409);
+  assert.equal(analyze.mock.callCount(), 2);
+  assert.equal((await process(statement)).data.cached, undefined, "ad hoc analysis remains available without persistence");
+  assert.equal(analyze.mock.callCount(), 3);
+  assert.equal(await store.getFile(id, "aicache"), "");
 
   await store.setFile(id, "statement", statement);
   generateTests.mock.mockImplementationOnce(async () => { throw new Error("Synthetic test generation failure"); });

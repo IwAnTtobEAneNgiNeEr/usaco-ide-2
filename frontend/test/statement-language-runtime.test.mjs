@@ -136,10 +136,12 @@ function harness(t, {
       const write = { id, kind, data };
       await beforeWrite(write);
       const problem = problems.get(id);
-      const { expectedStatementHash, expectedStatementRevision, ...patch } = data;
+      const { expectedStatementHash, expectedStatementRevision, expectedVariantHash, ...patch } = data;
       const currentHash = createHash("sha256").update(problem.statement).digest("hex");
+      const variantHash = kind !== "statement" ? createHash("sha256").update(problem[kind] || "").digest("hex") : undefined;
       if ((expectedStatementHash !== undefined && expectedStatementHash !== currentHash)
-        || (expectedStatementRevision !== undefined && expectedStatementRevision !== problem.statementRevision)) {
+        || (expectedStatementRevision !== undefined && expectedStatementRevision !== problem.statementRevision)
+        || (expectedVariantHash !== undefined && expectedVariantHash !== variantHash)) {
         return { ok: false, status: 409, text: async () => JSON.stringify({ error: "Statement changed." }) };
       }
       writes.push(write);
@@ -538,4 +540,16 @@ test("analysis uses canonical text while keeping the translation visible", async
   assert.equal(field.value, vietnamese);
   assert.equal(app.state.savedStatement, field.value);
   assert.ok(writes.every((write) => write.kind !== "statement"));
+});
+
+test("translation conflict keeps the displayed draft and reports the conflict", async (t) => {
+  let ui;
+  ui = harness(t, { beforeWrite({ kind }) {
+    if (kind === "statementVi") ui.disk.statementVi = "Bản dịch của tab khác";
+  } });
+  const original = ui.field.value;
+  await ui.app.applyStatementLanguage();
+  assert.equal(ui.field.value, original);
+  assert.equal(ui.disk.statementVi, "Bản dịch của tab khác");
+  assert.ok(ui.toasts.some(({ type }) => type === "err"));
 });

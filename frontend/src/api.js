@@ -92,11 +92,15 @@ const post = (url, body, opt) => request("POST", url, body, opt);
 const put = (url, body, opt) => request("PUT", url, body, opt);
 const del = (url) => request("DELETE", url);
 
-async function putStatement(id, kind, content, { source, statementSourceLanguage, expectedStatementRevision } = {}) {
+async function putStatement(id, kind, content, { source, previousVariant, statementSourceLanguage, expectedStatementRevision } = {}) {
   const body = { [kind]: content, statementSourceLanguage, expectedStatementRevision };
   if (source !== undefined) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
     body.expectedStatementHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  if (previousVariant !== undefined) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(previousVariant));
+    body.expectedVariantHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   }
   return put(`/api/problems/${id}/${kind}`, body);
 }
