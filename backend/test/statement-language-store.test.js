@@ -311,3 +311,39 @@ test("AI processing keeps exact-source cache and preserves metadata edited durin
   assert.deepEqual((await store.readMeta(id)).analysis, analysis);
   assert.equal(await store.getFile(id, "aicache"), "");
 });
+
+test("judge capture completes with the problem's metadata and trusted tests", async (t) => {
+  const code = "int main() { return 0; }\n";
+  const { id } = await store.createProblem({ title: "Synthetic judge capture", code });
+  const { id: testId, input, expected } = await store.addTest(id, { input: "1 2\n", expected: "3\n" });
+
+  const compilerIdentity = require("../src/compilerIdentity");
+  const compiler = { command: "synthetic-compiler", available: true, digest: "synthetic-toolchain" };
+  t.mock.method(compilerIdentity, "getCompilerIdentity", async () => compiler);
+
+  // The files router may have loaded judgeState already. Reload it so its
+  // destructured compiler identity function captures the mock for this test.
+  const judgeStatePath = require.resolve("../src/judgeState");
+  const cachedJudgeState = require.cache[judgeStatePath];
+  delete require.cache[judgeStatePath];
+  let timer;
+  try {
+    const { capture } = require(judgeStatePath);
+    const timeoutMs = 2_000;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`judgeState.capture did not complete within ${timeoutMs} ms`)), timeoutMs);
+    });
+    const snapshot = await Promise.race([capture(id), deadline]);
+
+    assert.equal(snapshot.meta.id, id);
+    assert.equal(snapshot.code, code);
+    assert.deepEqual(snapshot.tests.map(({ id, input, expected }) => ({ id, input, expected })), [
+      { id: testId, input, expected }
+    ]);
+    assert.equal(snapshot.inputs.compiler.digest, compiler.digest);
+  } finally {
+    clearTimeout(timer);
+    if (cachedJudgeState) require.cache[judgeStatePath] = cachedJudgeState;
+    else delete require.cache[judgeStatePath];
+  }
+});
