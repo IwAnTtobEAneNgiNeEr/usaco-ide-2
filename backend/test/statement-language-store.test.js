@@ -145,18 +145,18 @@ test("a late variant write from another tab cannot attach to a replaced source",
   const params = { id };
   const oldVariant = statement.replace("# Sum", "# Tổng");
   const replacement = "# Different synthetic source";
-  const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement, expectedStatementHash: statementHash(statement) } });
+  const changed = await dispatch(router, "/:id/statement", "put", { params, body: { statement: replacement, expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision } });
   assert.equal(changed.status, 200);
 
   const late = await dispatch(router, "/:id/statementVi", "put", {
-    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedVariantHash: statementHash("") }
+    params, body: { statementVi: oldVariant, expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision, expectedVariantHash: statementHash("") }
   });
   assert.equal(await store.getFile(id, "statement"), replacement);
   assert.equal(await store.getFile(id, "statementVi"), "");
   assert.equal(late.status, 409);
 
   const fresh = await dispatch(router, "/:id/statementVi", "put", {
-    params, body: { statementVi: "# Nguồn mới", expectedStatementHash: statementHash(replacement), expectedVariantHash: statementHash("") }
+    params, body: { statementVi: "# Nguồn mới", expectedStatementHash: statementHash(replacement), expectedStatementRevision: changed.data.statementRevision, expectedVariantHash: statementHash("") }
   });
   assert.equal(fresh.status, 200);
   assert.equal(await store.getFile(id, "statementVi"), "# Nguồn mới");
@@ -171,11 +171,12 @@ test("a late variant write from another tab cannot attach to a replaced source",
 
 test("statement routes require preconditions and reject stale concurrent variants", async () => {
   const router = require("../src/routes/files");
-  const { id } = await store.createProblem({ title: "Synthetic conflict", statement });
+  const { id, statementRevision } = await store.createProblem({ title: "Synthetic conflict", statement });
   const params = { id };
   assert.equal((await dispatch(router, "/:id/statement", "put", { params, body: { statement: "stale" } })).status, 428);
   assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { statementVi: "stale" } })).status, 428);
-  const body = { expectedStatementHash: statementHash(statement), expectedVariantHash: statementHash("") };
+  const body = { expectedStatementHash: statementHash(statement), expectedStatementRevision: statementRevision, expectedVariantHash: statementHash("") };
+  assert.equal((await dispatch(router, "/:id/statement", "put", { params, body: { statement: "stale", expectedStatementHash: statementHash(statement) } })).status, 428);
   assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { ...body, statementVi: "first" } })).status, 200);
   assert.equal((await dispatch(router, "/:id/statementVi", "put", { params, body: { ...body, statementVi: "second" } })).status, 409);
   assert.equal(await store.getFile(id, "statementVi"), "first");
@@ -198,10 +199,32 @@ test("test generation does not reuse another provider or metadata input", async 
   assert.match(requests[2].url, /^https:\/\/two\.invalid/);
 });
 
+test("AI cache isolates mutation, provider and explicit regeneration", async (t) => {
+  const ai = require("../src/ai");
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ tests: [{ input: "1", expected: "2" }], notes: [], tomTat: `analysis-${calls}` }) } }] }) };
+  });
+  const settings = { apiKey: "synthetic", model: "synthetic", baseUrl: "https://one.invalid" };
+  const args = { settings, statement: "Synthetic mutable cache 2026-12-05", code: "// fixture", meta: { origin: "imported" } };
+  const first = await ai.generateTests(args);
+  first.tests[0].input = "mutated";
+  assert.equal((await ai.generateTests(args)).tests[0].input, "1");
+  assert.equal(calls, 1);
+  await ai.generateTests({ ...args, bypassCache: true });
+  assert.equal(calls, 2);
+  await ai.analyzeStatement({ settings, statement: args.statement });
+  await ai.analyzeStatement({ settings: { ...settings, baseUrl: "https://two.invalid" }, statement: args.statement });
+  assert.equal(calls, 4);
+  await ai.analyzeStatement({ settings, statement: args.statement, bypassCache: true });
+  assert.equal(calls, 5);
+});
+
 test("rejected and interrupted replacements recover the exact previous files before retry", async (t) => {
   const router = require("../src/routes/files");
   const canonical = statement.replaceAll("\n", "\r\n");
-  const { id } = await store.createProblem({ title: "Synthetic recovery", statement: canonical, statementSourceLanguage: "en" });
+  const { id, statementRevision } = await store.createProblem({ title: "Synthetic recovery", statement: canonical, statementSourceLanguage: "en" });
   await store.setFile(id, "statementEn", canonical);
   await store.setFile(id, "statementVi", "# Bản dịch cũ");
   await store.setFile(id, "aicache", "{\"legacy\":true}");
@@ -212,7 +235,7 @@ test("rejected and interrupted replacements recover the exact previous files bef
   const original = await snapshot();
   const params = { id };
   const replacement = "# Đề mới";
-  const body = { statement: replacement, statementSourceLanguage: "vi", expectedStatementHash: statementHash(canonical) };
+  const body = { statement: replacement, statementSourceLanguage: "vi", expectedStatementHash: statementHash(canonical), expectedStatementRevision: statementRevision };
   const canonicalPath = path.join(dir, files[0]);
   const metaPath = path.join(dir, "meta.json");
   const journalPath = path.join(dir, "statement-write.json");

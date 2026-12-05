@@ -506,14 +506,15 @@ function normalizeTests(parsed) {
   return { tests, notes };
 }
 
-async function generateTests({ settings, statement, code, meta }) {
+async function generateTests({ settings, statement, code, meta, bypassCache = false }) {
   if (!statement || !statement.trim()) {
     throw new Error("Statement is empty. Paste the problem statement first.");
   }
-  // Cache keyed on statement + code so identical inputs are instant.
-  const key = cacheKey("tests", settings.model, statement.trim() + "\u0000" + String(code || ""));
-  const hit = cacheGet(key);
-  if (hit) { log("Generate tests cache hit", `${hit.tests.length} tests`); return hit; }
+  // Hash every input, including provider and metadata, without storing keys in
+  // cache names. Callers may mutate generated tests while adding provenance.
+  const key = cacheKey("tests-v2", "", JSON.stringify({ settings, statement, code, meta }));
+  const hit = bypassCache ? undefined : cacheGet(key);
+  if (hit) { log("Generate tests cache hit", `${hit.tests.length} tests`); return structuredClone(hit); }
 
   log("Generate tests start");
   const content = await chat({
@@ -533,7 +534,7 @@ async function generateTests({ settings, statement, code, meta }) {
 
   const result = normalizeTests(parsed);
   log("Generate tests success", `${result.tests.length} tests`);
-  cacheSet(key, result);
+  cacheSet(key, structuredClone(result));
   return result;
 }
 
@@ -654,11 +655,11 @@ function normalizeAnalysis(parsed) {
   };
 }
 
-async function analyzeStatement({ settings, statement }) {
+async function analyzeStatement({ settings, statement, bypassCache = false }) {
   if (!statement || !statement.trim()) throw new Error("Statement is empty.");
-  const key = cacheKey("analyze", settings.model, statement.trim());
-  const hit = cacheGet(key);
-  if (hit) { log("AI analyze cache hit"); return hit; }
+  const key = cacheKey("analyze-v2", "", JSON.stringify({ settings, statement }));
+  const hit = bypassCache ? undefined : cacheGet(key);
+  if (hit) { log("AI analyze cache hit"); return structuredClone(hit); }
 
   log("AI analyze start");
   const content = await chat({
@@ -675,7 +676,7 @@ async function analyzeStatement({ settings, statement }) {
   try { parsed = safeParseJson(content); } catch { throw new Error("AI analysis did not return valid JSON."); }
   const result = normalizeAnalysis(parsed);
   log("AI analyze success", result.kyThuat.join(", ") || "no techniques");
-  cacheSet(key, result);
+  cacheSet(key, structuredClone(result));
   return result;
 }
 

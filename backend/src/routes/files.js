@@ -18,6 +18,7 @@ function bindFileKind(kind, save = async (id, content) => { await problemStore.s
       return res.status(400).json({ error: "Statement content must be a string." });
     }
     if (kind.startsWith("statement") && (typeof body.expectedStatementHash !== "string" ||
+        typeof body.expectedStatementRevision !== "string" ||
         (kind !== "statement" && typeof body.expectedVariantHash !== "string"))) {
       return res.status(428).json({ error: "Reload the problem before saving the statement." });
     }
