@@ -917,16 +917,17 @@ async function applyGenTests(app, card) {
 
 // Ensure a problem is open before pasting/importing — auto-create an untitled
 // one when none is selected, so "paste → ready" needs no manual New click.
-async function ensureProblem(app) {
-  if (app.state.currentId) return true;
+async function ensureProblem(app, isCurrent) {
   try {
     const stamp = new Date().toLocaleString();
     const { problem } = await api.createProblem({ title: `Untitled — ${stamp}` });
+    if (!isCurrent()) return false;
     await app.refreshProblems();
+    if (!isCurrent()) return false;
     await app.loadProblem(problem.id);
-    return !!app.state.currentId;
+    return app.state.currentId === problem.id;
   } catch (err) {
-    app.toast(err.message, "err");
+    if (isCurrent()) app.toast(err.message, "err");
     return false;
   }
 }
@@ -1054,15 +1055,32 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
   }
 }
 
-// OCR an image/PDF data URL, append the markdown, then auto-run the pipeline.
-async function runOcr(app, dataUrl, mimeType, fileName) {
-  if (!app.state.currentId && !(await ensureProblem(app))) return;
+function captureOcrTarget(app) {
   const id = app.state.currentId;
   const variants = app.state.statementVariants;
   const active = app.state.activeStatementLanguage;
   const value = app.el.ioStatement.value;
   const isOpen = () => id === app.state.currentId && variants === app.state.statementVariants;
   const isCurrent = () => isOpen() && active === app.state.activeStatementLanguage && value === app.el.ioStatement.value;
+  return { id, value, isOpen, isCurrent };
+}
+
+// Read the file and OCR it only while the initiating statement is still current.
+async function runOcr(app, file, mimeType, fileName, target = captureOcrTarget(app)) {
+  let dataUrl;
+  try {
+    if (!target.isCurrent()) return;
+    dataUrl = await fileToDataUrl(file);
+  } catch (err) {
+    if (target.isCurrent()) app.toast(err.message, "err");
+    return;
+  }
+  if (!target.isCurrent()) return;
+  if (!target.id) {
+    if (!(await ensureProblem(app, target.isCurrent))) return;
+    target = captureOcrTarget(app);
+  }
+  const { value, isOpen, isCurrent } = target;
   app.showProblemView();
   const ocrAbort = new AbortController();
   busyStatus(app, `Đang OCR ${escapeHtml(fileName || mimeType || "ảnh")} …`, ocrAbort);
@@ -1252,7 +1270,9 @@ export function initStatement(app) {
     if (!id) return;
     const variants = app.state.statementVariants;
     try {
-      await app.persistActiveStatementVariant();
+      await app.waitForStatementWrites(id);
+      if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
+      if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
       if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
       renderStatement(app);
       app.toast("Đã lưu đề bài", "ok");
@@ -1280,14 +1300,12 @@ export function initStatement(app) {
     const file = el.imageFile.files[0];
     el.imageFile.value = "";
     if (!file) return;
-    try {
-      const dataUrl = await fileToDataUrl(file);
-      await runOcr(app, dataUrl, file.type, file.name);
-    } catch (err) { app.toast(err.message, "err"); }
+    await runOcr(app, file, file.type, file.name);
   });
 
   // Paste button — read image from the async clipboard API.
   el.btnPasteImage.addEventListener("click", async () => {
+    const target = captureOcrTarget(app);
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) { app.toast("Nhấn Ctrl+V để dán ảnh.", "err"); return; }
       const clipItems = await navigator.clipboard.read().catch((err) => {
@@ -1296,13 +1314,13 @@ export function initStatement(app) {
         }
         throw new Error("Clipboard trống hoặc không đọc được. Hãy chụp màn hình trước.");
       });
+      if (!target.isCurrent()) return;
       let foundImg = false;
       for (const item of clipItems || []) {
         const type = item.types.find((t) => t.startsWith("image/"));
         if (type) {
           const blob = await item.getType(type);
-          const dataUrl = await fileToDataUrl(blob);
-          await runOcr(app, dataUrl, type, "pasted-image");
+          await runOcr(app, blob, type, "pasted-image", target);
           foundImg = true;
           break;
         }
@@ -1311,7 +1329,7 @@ export function initStatement(app) {
         app.toast("Clipboard không có ảnh. Hãy chụp màn hình trước.", "err");
       }
     } catch (err) {
-      app.toast(err.message || "Clipboard bị chặn — bấm vào ô đề bài rồi nhấn Ctrl+V.", "err");
+      if (target.isCurrent()) app.toast(err.message || "Clipboard bị chặn — bấm vào ô đề bài rồi nhấn Ctrl+V.", "err");
     }
   });
 
@@ -1320,8 +1338,7 @@ export function initStatement(app) {
     const found = imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
     if (found) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(found.blob);
-      await runOcr(app, dataUrl, found.type, "pasted-image");
+      await runOcr(app, found.blob, found.type, "pasted-image");
       return;
     }
     const text = e.clipboardData && e.clipboardData.getData("text/plain");
@@ -1341,8 +1358,7 @@ export function initStatement(app) {
     const found = imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
     if (found) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(found.blob);
-      await runOcr(app, dataUrl, found.type, "pasted-image"); // runOcr auto-creates a problem if none open
+      await runOcr(app, found.blob, found.type, "pasted-image");
     }
   });
 
@@ -1352,8 +1368,7 @@ export function initStatement(app) {
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file && /^image\//.test(file.type)) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(file);
-      await runOcr(app, dataUrl, file.type, file.name);
+      await runOcr(app, file, file.type, file.name);
     }
   });
 
