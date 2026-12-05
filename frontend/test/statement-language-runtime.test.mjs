@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
-import { initEditor } from "../src/editor.js";
+import { runInNewContext } from "node:vm";
+import { api } from "../src/api.js?v=3.0";
+import { initEditor, renderMeta, setEditorFiles } from "../src/editor.js";
 import { initLanguage } from "../src/i18n.js";
 import { initStatement } from "../src/statement.js";
 
@@ -9,11 +12,20 @@ import { initStatement } from "../src/statement.js";
 const samples = "\n\nSample Input\n```\n1 2\n```\n\nSample Output\n```\n3\n```";
 const english = "# Sum\nGiven two integers, print their sum." + samples;
 const vietnamese = "# Tổng\nCho hai số nguyên, hãy in tổng của chúng." + samples;
+const main = await readFile(new URL("../src/main.js", import.meta.url), "utf8");
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 function element() {
   const listeners = new Map();
   return {
-    value: "",
+    // HTML textarea.value exposes LF even when set from CRLF files.
+    get value() { return this.rawValue ?? ""; },
+    set value(value) { this.rawValue = value.replace(/\r\n?/g, "\n"); },
     innerHTML: "",
     textContent: "",
     classList: { add() {}, remove() {}, toggle() {} },
@@ -47,7 +59,11 @@ function harness(t, {
   saved = {},
   uiLanguage = "vi",
   translate = ({ targetLanguage }) => ({ statement: targetLanguage === "vi" ? vietnamese : english }),
-  ocr = () => ({ markdown: "Ghi chú từ ảnh." })
+  ocr = () => ({ markdown: "Ghi chú từ ảnh." }),
+  readImage = () => "data:image/png;base64,AA==",
+  clipboardRead,
+  beforeWrite = () => {},
+  beforeWorkspace = () => {}
 } = {}) {
   const originalId = "synthetic";
   const disk = { statement: english, statementEn: "", statementVi: "", ...saved };
@@ -63,20 +79,23 @@ function harness(t, {
   const el = { ioStatement: field };
   for (const key of ["statementStatus", "analysisCard", "examplesCard", "genTestsCard", "btnSaveStatement",
     "btnClearStatement", "btnUploadImage", "btnPasteImage", "imageFile", "btnAnalyze", "btnAiGenStatement",
-    "codeEditor", "btnSave", "btnEditMeta", "ioInput", "ioExpected", "ioNotes"]) {
+    "codeEditor", "btnSave", "btnEditMeta", "ioInput", "ioExpected", "ioNotes", "editorShell", "editorEmpty",
+    "currentTitle", "metaTitle", "metaChips", "dirtyDot", "codeHighlightCode", "codeHighlight", "codeGutter",
+    "btnRun", "btnJudge", "outputVerdict", "rcRuntime", "rcSummary", "outputStdout", "outputStderr", "outputDiff"]) {
     el[key] = element();
   }
 
+  const document = {
+    ...element(), body: {}, documentElement: { dataset: {} },
+    getElementById: (id) => id === "statement-language-mode" ? mode : null
+  };
+  const localStorage = { getItem: () => uiLanguage, setItem() {} };
   replaceGlobals(t, {
-    document: {
-      ...element(), body: {}, documentElement: { dataset: {} },
-      getElementById: (id) => id === "statement-language-mode" ? mode : null
-    },
-    localStorage: { getItem: () => uiLanguage },
+    document, localStorage,
     MutationObserver: class { observe() {} },
     FileReader: class {
-      readAsDataURL() {
-        this.result = "data:image/png;base64,AA==";
+      async readAsDataURL(file) {
+        this.result = await readImage(file);
         this.onload();
       }
     },
@@ -90,6 +109,7 @@ function harness(t, {
     requestAnimationFrame: () => 1,
     cancelAnimationFrame() {}
   });
+  if (clipboardRead) replaceGlobals(t, { navigator: { clipboard: { read: clipboardRead } } });
 
   t.mock.method(globalThis, "fetch", async (url, { method, body }) => {
     const data = body === undefined ? undefined : JSON.parse(body);
@@ -99,10 +119,20 @@ function harness(t, {
     if (method === "POST" && url === "/api/ai/ocr") return reply(await ocr(data));
     if (method === "POST" && url === "/api/ai/process") return reply({ samples: [], tests: [] });
 
+    const workspace = /^\/api\/problems\/([^/]+)\/workspace$/.exec(url);
+    if (method === "GET" && workspace && problems.has(workspace[1])) {
+      const id = workspace[1];
+      const snapshot = { ...problems.get(id) };
+      await beforeWorkspace(id);
+      return reply({ ...snapshot, problem: { id, title: id, statementSourceLanguage: snapshot.statementSourceLanguage }, tests: [] });
+    }
+
     const match = /^\/api\/problems\/([^/]+)(?:\/(statement|statementEn|statementVi))?$/.exec(url);
     if (method === "PUT" && match && problems.has(match[1])) {
       const [, id, kind] = match;
-      writes.push({ id, kind, data });
+      const write = { id, kind, data };
+      await beforeWrite(write);
+      writes.push(write);
       Object.assign(problems.get(id), data);
       return reply({ ok: true });
     }
@@ -114,11 +144,25 @@ function harness(t, {
   const app = {
     state: { settings: {} }, el,
     toast: (message, type) => toasts.push({ message, type }),
-    setView() {}, getEditorValue: () => "// Synthetic editor text"
+    setView() {}, setSaveState() {}, getEditorValue: () => "// Synthetic editor text"
   };
   initLanguage(app);
   initEditor(app);
   initStatement(app);
+
+  function mountLifecycle() {
+    // Load main's problem lifecycle with the real editor and statement controllers.
+    // The layout, history and test renderers are outside these interactions.
+    const noop = () => {};
+    const start = main.indexOf("// ---------------- Problem lifecycle");
+    const end = main.indexOf("app.reloadTests =", start);
+    assert.ok(start >= 0 && end > start);
+    runInNewContext(main.slice(start, end), {
+      app, api, localStorage, renderMeta, setEditorFiles,
+      renderProblems: noop, setLayoutMode: noop, getSavedLayoutMode: noop,
+      renderTests: noop, renderHistory: noop, loadProblemView: noop
+    }, { filename: "main.js" });
+  }
 
   // Re-create the statement inputs supplied by the workspace response on open.
   function open(id = originalId) {
@@ -132,7 +176,7 @@ function harness(t, {
   open();
 
   return {
-    app, disk, other, el, field, open, requests, toasts, writes,
+    app, disk, document, other, el, field, mountLifecycle, open, requests, toasts, writes,
     async showSource() {
       mode.value = "source";
       await mode.emit("change");
@@ -250,6 +294,81 @@ test("saving the first Vietnamese source records its language", async (t) => {
   assert.equal(disk.statementVi, vietnamese);
 });
 
+test("Home and Xưởng's shared clear path preserves a draft before its autosave fires", async (t) => {
+  const { app, disk, field, mountLifecycle } = harness(t, { uiLanguage: "en" });
+  mountLifecycle();
+  const draft = english + "\nDraft before leaving the editor.";
+  field.value = draft;
+  await field.emit("input");
+
+  await app.clearEditor();
+  assert.equal(app.state.currentId, null);
+  await app.loadProblem("synthetic");
+
+  assert.equal(disk.statement, draft);
+  assert.equal(field.value, draft);
+});
+
+test("typing while a workspace response is delayed preserves the outgoing draft", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const { app, disk, field, mountLifecycle } = harness(t, {
+    uiLanguage: "en",
+    beforeWorkspace(id) {
+      if (id !== "other") return;
+      started.resolve();
+      return release.promise;
+    }
+  });
+  mountLifecycle();
+  const pending = app.loadProblem("other");
+  await started.promise;
+  const draft = english + "\nTyped while opening another problem.";
+  field.value = draft;
+  await field.emit("input");
+  release.resolve();
+  await pending;
+
+  assert.equal(app.state.currentId, "other");
+  assert.equal(field.value, "# Another problem");
+  assert.equal(disk.statement, draft);
+});
+
+test("Save without edits preserves the canonical CRLF bytes used by sample receipts", async (t) => {
+  const source = english.replaceAll("\n", "\r\n");
+  const { app, disk, el, field, mountLifecycle, writes } = harness(t, {
+    saved: { statement: source, statementEn: source, statementVi: vietnamese }, uiLanguage: "en"
+  });
+  mountLifecycle();
+  await app.loadProblem("synthetic");
+  assert.equal(field.value, english, "the textarea exposes LF regardless of the source bytes");
+  assert.equal(app.hasUnsavedStatement(), false);
+
+  await el.btnSaveStatement.emit("click");
+
+  assert.equal(disk.statement, source);
+  assert.equal(disk.statementVi, vietnamese);
+  assert.deepEqual(writes, []);
+});
+
+test("a rejected source replacement preserves the last saved source and its variants", async (t) => {
+  const edited = english + "\nNew source that cannot be saved.";
+  const { disk, el, field, toasts } = harness(t, {
+    saved: { statementEn: english, statementVi: vietnamese, statementSourceLanguage: "en" },
+    beforeWrite({ kind, data }) {
+      if (kind === "statement" && data.statement === edited) throw new Error("Synthetic source write failure");
+    }
+  });
+  field.value = edited;
+  await el.btnSaveStatement.emit("click");
+
+  assert.ok(toasts.some(({ type }) => type === "err"));
+  assert.equal(field.value, edited, "the rejected edit remains available to retry");
+  assert.deepEqual(disk, {
+    statement: english, statementEn: english, statementVi: vietnamese, statementSourceLanguage: "en"
+  });
+});
+
 test("whole-statement paste persists the new source before translation starts", async (t) => {
   let sourceOnRequest;
   const { app, disk, field, toasts } = harness(t, {
@@ -272,7 +391,7 @@ test("whole-statement paste persists the new source before translation starts", 
   assert.ok(toasts.some(({ type }) => type === "err"));
 });
 
-for (const [label, result] of [
+for (const [label, result, source = english] of [
   ["null response", null],
   ["missing statement", {}],
   ["empty statement", { statement: "" }],
@@ -280,19 +399,61 @@ for (const [label, result] of [
   ["non-string statement", { statement: {} }],
   ["changed fenced input", { statement: vietnamese.replace("1 2", "5 6") }],
   ["missing fenced output", { statement: vietnamese.split("\n\nSample Output")[0] }],
-  ["reordered fenced samples", { statement: vietnamese.replace(/```\n1 2\n```([\s\S]+)```\n3\n```/, "```\n3\n```$1```\n1 2\n```") }]
+  ["reordered fenced samples", { statement: vietnamese.replace(/```\n1 2\n```([\s\S]+)```\n3\n```/, "```\n3\n```$1```\n1 2\n```") }],
+  ["changed blockquote fence", { statement: vietnamese + "\n\n> ```\n> 9\n> ```" }, english + "\n\n> ```\n> 3\n> ```"],
+  ["missing nested blockquote fence", { statement: vietnamese }, english + "\n\n> > ```\n> > 3\n> > ```"]
 ]) {
   test(`invalid translation with ${label} leaves the source readable`, async (t) => {
-    const { app, disk, field, toasts, writes } = harness(t, { translate: () => result });
+    const { app, disk, field, toasts, writes } = harness(t, { saved: { statement: source }, translate: () => result });
     await app.applyStatementLanguage();
-    assert.equal(field.value, english);
+    assert.equal(field.value, source);
     assert.equal(app.state.activeStatementLanguage, "en");
-    assert.equal(disk.statement, english);
+    assert.equal(disk.statement, source);
     assert.equal(disk.statementVi, "");
     assert.deepEqual(writes, []);
     assert.ok(toasts.some(({ type }) => type === "err"));
   });
 }
+
+const image = { name: "synthetic.png", type: "image/png" };
+const imagePaste = () => ({ clipboardData: { items: [image] }, preventDefault() {} });
+
+for (const [action, begin] of [
+  ["file upload", ({ el }) => { el.imageFile.files = [image]; return el.imageFile.emit("change"); }],
+  ["statement paste", ({ field }) => field.emit("paste", imagePaste())],
+  ["global paste", ({ document }) => document.emit("paste", imagePaste())],
+  ["image drop", ({ field }) => field.emit("drop", { dataTransfer: { files: [image] }, preventDefault() {} })]
+]) {
+  test(`OCR ${action} cannot apply to a problem opened while the file is being read`, async (t) => {
+    const started = deferred();
+    const release = deferred();
+    const ui = harness(t, { readImage() { started.resolve(); return release.promise; } });
+    const pending = begin(ui);
+    await started.promise;
+    ui.open("other");
+    release.resolve("data:image/png;base64,AA==");
+    await pending;
+
+    assert.equal(ui.other.statement, "# Another problem");
+    assert.equal(ui.field.value, "# Another problem");
+    assert.deepEqual(ui.writes.filter(({ id }) => id === "other"), []);
+  });
+}
+
+test("the Paste image button keeps its original target while waiting for the clipboard", async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const ui = harness(t, { clipboardRead() { started.resolve(); return release.promise; } });
+  const pending = ui.el.btnPasteImage.emit("click");
+  await started.promise;
+  ui.open("other");
+  release.resolve([{ types: [image.type], getType: async () => image }]);
+  await pending;
+
+  assert.equal(ui.other.statement, "# Another problem");
+  assert.equal(ui.field.value, "# Another problem");
+  assert.deepEqual(ui.writes.filter(({ id }) => id === "other"), []);
+});
 
 for (const event of ["opening another problem", "typing an edit", "selecting source mode"]) {
   test(`late statement translation is discarded after ${event}`, async (t) => {
