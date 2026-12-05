@@ -271,7 +271,7 @@ export function initLanguage(app) {
         }
         if (variants.replacementLanguage === replacementLanguage) variants.replacementLanguage = undefined;
       } else if (variants[language] !== value) {
-        await saveVariant(id, language, value, variantSource);
+        await saveVariant(id, language, value, { ...variantSource, previousVariant: variants[language] });
         variants[language] = value;
       }
       if (isOpen(id, variants) && app.state.activeStatementLanguage === (sourceEdit ? previousSource : active)) {
@@ -331,13 +331,13 @@ export function initLanguage(app) {
       }
       await queueWrite(id, async () => {
         if (!isCurrent() || variants.canonical !== original || variants.revision !== expectedStatementRevision) return;
-        await saveVariant(id, target, translated, { source: original, expectedStatementRevision });
+        await saveVariant(id, target, translated, { source: original, expectedStatementRevision, previousVariant: variants[target] });
         variants[target] = translated;
         if (isCurrent()) display(target, translated);
       });
     } catch (error) {
       if (!isCurrent()) return;
-      display(source, original);
+      if (error.status !== 409) display(source, original);
       const message = error.status === 409 ? error.message : t("translateFailed", app.state.uiLanguage);
       app.el.statementStatus.textContent = message;
       app.toast?.(message, "err");
