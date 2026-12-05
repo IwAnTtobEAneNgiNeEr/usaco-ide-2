@@ -92,6 +92,15 @@ const post = (url, body, opt) => request("POST", url, body, opt);
 const put = (url, body, opt) => request("PUT", url, body, opt);
 const del = (url) => request("DELETE", url);
 
+async function putStatement(id, kind, content, { source, statementSourceLanguage, expectedStatementRevision } = {}) {
+  const body = { [kind]: content, statementSourceLanguage, expectedStatementRevision };
+  if (source !== undefined) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+    body.expectedStatementHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return put(`/api/problems/${id}/${kind}`, body);
+}
+
 async function postSse(url, body, opts = {}) {
   let res;
   try {
@@ -190,9 +199,9 @@ export const api = {
   getNotes: (id) => get(`/api/problems/${id}/notes`),
   saveNotes: (id, notes) => put(`/api/problems/${id}/notes`, { notes }),
   getStatement: (id) => get(`/api/problems/${id}/statement`),
-  saveStatement: (id, statement) => put(`/api/problems/${id}/statement`, { statement }),
-  saveStatementEn: (id, statementEn) => put(`/api/problems/${id}/statementEn`, { statementEn }),
-  saveStatementVi: (id, statementVi) => put(`/api/problems/${id}/statementVi`, { statementVi }),
+  saveStatement: (id, statement, opts) => putStatement(id, "statement", statement, opts),
+  saveStatementEn: (id, statementEn, opts) => putStatement(id, "statementEn", statementEn, opts),
+  saveStatementVi: (id, statementVi, opts) => putStatement(id, "statementVi", statementVi, opts),
   getMistakes: (id) => get(`/api/problems/${id}/mistakes`),
   getHistory: (id) => get(`/api/problems/${id}/history`),
   gameReview: (id) => get(`/api/problems/${id}/game-review`),

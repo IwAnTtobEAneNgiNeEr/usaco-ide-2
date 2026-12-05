@@ -311,7 +311,7 @@ app.loadProblem = async (id) => {
       await flushStatementBeforeNavigation(requestedLoad);
       if (requestedLoad !== problemLoad) return;
       // A reload of the current problem may have fetched bytes from before the flush.
-      if (!previous || ["canonical", "en", "vi", "sourceLanguage"].every(
+      if (!previous || ["canonical", "en", "vi", "sourceLanguage", "revision"].every(
         (key) => previous[key] === app.state.statementVariants[key]
       )) break;
     }
@@ -336,7 +336,9 @@ app.loadProblem = async (id) => {
     setLayoutMode(app, getSavedLayoutMode());
     renderMeta(app);
     setEditorFiles(app, { code, input, expected, notes, statement });
-    app.setStatementVariants?.({ statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage });
+    app.setStatementVariants?.({
+      statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage, statementRevision: problem.statementRevision
+    });
     app.state.activeStatementLanguage = app.state.statementVariants?.sourceLanguage;
     renderTests(app);
     renderHistory(app);

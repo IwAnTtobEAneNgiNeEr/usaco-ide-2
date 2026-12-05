@@ -953,13 +953,16 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
   app.state._pipelineAbort = pipelineAbort;
   const ownsPipeline = () => id === app.state.currentId && variants === app.state.statementVariants
     && pipelineAbort === app.state._pipelineAbort;
-  const isCurrent = () => ownsPipeline() && statement === app.getSourceStatement() && statement === app.getStatementForAnalysis();
+  let revision;
+  const isCurrent = () => ownsPipeline() && revision === variants.revision
+    && statement === app.getSourceStatement() && statement === app.getStatementForAnalysis();
   busyStatus(app, "Đang phân tích đề &amp; tạo test…", pipelineAbort);
   app.el.genTestsCard.classList.remove("hidden");
   app.el.genTestsCard.innerHTML = `<div class="card-title">Test do AI tạo</div><div class="muted" style="font-size:12px"><span class="spinner"></span> Đang tạo test…</div>`;
 
   try {
     if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+    revision = variants.revision;
     if (!isCurrent()) return;
     renderStatement(app);
     refreshExamples(app, statement);
@@ -967,6 +970,8 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
     const res = await api.aiProcess({
       problemId: app.state.currentId,
       statement,
+      requireCurrentStatement: true,
+      expectedStatementRevision: revision,
       code: app.getEditorValue(),
       regen // explicit "re-analyze / regenerate" bypasses the server-side disk cache
     }, { signal: pipelineAbort.signal });
