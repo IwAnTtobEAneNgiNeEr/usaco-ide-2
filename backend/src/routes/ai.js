@@ -12,7 +12,7 @@ const ocr = require("../ocr");
 const verifyTests = require("../verifyTests");
 const illustration = require("../illustration");
 const { ILLUSTRATION_CACHE_FILE } = require("../config");
-const { PROVENANCE, exactInput, applyProvenance } = require("../trustLayer");
+const { PROVENANCE, exactInput, applyProvenance, statementHash } = require("../trustLayer");
 const { asyncHandler } = require("./_util");
 
 // Drop a now-stale "some tests have no verified output" warning, then re-add it
@@ -272,7 +272,7 @@ router.post("/template", asyncHandler(async (req, res) => {
   }
 }));
 
-// POST /api/ai/process  { problemId?, statement?, code? }
+// POST /api/ai/process  { problemId?, statement?, code?, requireCurrentStatement?, expectedStatementRevision? }
 // One-shot pipeline: runs analysis + test generation IN PARALLEL, extracts the
 // official samples, persists the analysis to meta, and returns everything for
 // the UI to populate. This is what the auto image→statement→tests flow calls.
@@ -284,32 +284,38 @@ router.post("/process", asyncHandler(async (req, res) => {
   const problemId = body.problemId;
   let statement = body.statement;
   let code = body.code;
-  let meta = null;
+  let snapshot = null;
 
+  if (problemId != null && problemId !== "" && !fileStore.isSafeId(problemId)) {
+    return res.status(400).json({ ok: false, error: "Invalid problem id." });
+  }
   if (problemId && (await problemStore.problemExists(problemId))) {
-    meta = await problemStore.readMeta(problemId);
-    if (statement == null) statement = await problemStore.getFile(problemId, "statement");
+    snapshot = await problemStore.statementProcessingSnapshot(problemId, { readCache: !body.regen });
+    if (statement == null) statement = snapshot.statement;
     if (code == null) code = await problemStore.getFile(problemId, "code");
   }
-  if (!statement || !statement.trim()) {
+  const meta = snapshot?.meta ?? null;
+  const sourceBound = snapshot !== null && statement === snapshot.statement;
+  if ((body.requireCurrentStatement && !sourceBound)
+    || (body.expectedStatementRevision !== undefined && body.expectedStatementRevision !== meta?.statementRevision)) {
+    return res.status(409).json({ ok: false, error: "The statement changed. Reload the problem and try again." });
+  }
+  if (typeof statement !== "string" || !statement.trim()) {
     return res.status(400).json({ ok: false, error: "Statement is empty." });
   }
 
   // Disk cache (survives restarts, unlike the in-memory LRU): keyed by statement
   // hash so re-processing the same statement costs no tokens / no reference run.
   // Bypassed when the user explicitly asks to regenerate (body.regen).
-  const stmtHash = crypto.createHash("sha1").update(statement.trim()).digest("hex");
-  if (problemId && !body.regen) {
-    try {
-      const raw = await problemStore.getFile(problemId, "aicache");
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && saved.schema === "truth-core-v1" && saved.hash === stmtHash && saved.out) {
-          ai.log("Process pipeline cache hit (disk)", problemId);
-          return res.json({ ...saved.out, samples: ai.extractSamples(statement), cached: true });
-        }
-      }
-    } catch { /* stale / missing cache — regenerate */ }
+  const stmtHash = statementHash(statement);
+  if (sourceBound && snapshot.cache) {
+    let saved;
+    try { saved = JSON.parse(snapshot.cache); } catch { /* regenerate unreadable cache */ }
+    if (saved?.schema === "truth-core-v2" && saved.hash === stmtHash && saved.revision === meta.statementRevision && saved.out) {
+      await problemStore.saveStatementAnalysis(problemId, { statement, revision: meta.statementRevision });
+      ai.log("Process pipeline cache hit (disk)", problemId);
+      return res.json({ ...saved.out, samples: ai.extractSamples(statement), cached: true });
+    }
   }
 
   ai.log("Process pipeline start", problemId || "(no id)");
@@ -341,16 +347,6 @@ router.post("/process", asyncHandler(async (req, res) => {
 
   if (analysisRes.status === "fulfilled") {
     out.analysis = analysisRes.value;
-    // Persist analysis + auto-fill empty metadata so the explorer reflects it.
-    if (problemId && meta) {
-      const a = analysisRes.value;
-      const patch = { analysis: a };
-      if (a.source && !meta.source) patch.source = a.source;
-      if (a.difficulty && (!meta.difficulty || meta.difficulty === "unrated")) patch.difficulty = a.difficulty;
-      if (a.tags && a.tags.length && (!meta.tags || meta.tags.length === 0)) patch.tags = a.tags;
-      if (a.tags && a.tags[0] && !meta.topic) patch.topic = a.tags[0];
-      try { await problemStore.updateProblem(problemId, patch); } catch { /* non-fatal */ }
-    }
   } else {
     out.analysisError = analysisRes.reason && analysisRes.reason.message;
     ai.log("AI analyze failed", out.analysisError);
@@ -369,7 +365,7 @@ router.post("/process", asyncHandler(async (req, res) => {
       if (v.note) out.notes.unshift(v.note);
       out.verified = { used: v.referenceUsed, trusted: v.referenceTrusted, count: v.verifiedCount };
     } catch { /* verification is best-effort */ }
-    applyProvenance({ tests: out.tests, samples, statement, trustedStatement: meta?.origin !== "ai-generated" });
+    applyProvenance({ tests: out.tests, samples, statement, trustedStatement: (!snapshot || sourceBound) && meta?.origin !== "ai-generated" });
   } else {
     out.tests = [];
     out.notes = [];
@@ -384,10 +380,12 @@ router.post("/process", asyncHandler(async (req, res) => {
     return res.status(502).json({ ok: false, error: reason, code });
   }
 
-  // Persist to disk cache only when BOTH stages succeeded (never cache a partial failure).
-  if (problemId && analysisRes.status === "fulfilled" && testsRes.status === "fulfilled") {
-    try { await problemStore.setFile(problemId, "aicache", JSON.stringify({ schema: "truth-core-v1", hash: stmtHash, out, at: new Date().toISOString() })); }
-    catch { /* non-fatal */ }
+  // Check the source and write analysis, autofill and cache in one locked operation.
+  if (sourceBound) {
+    const revision = meta.statementRevision;
+    const cache = out.analysis && testsRes.status === "fulfilled"
+      ? JSON.stringify({ schema: "truth-core-v2", hash: stmtHash, revision, out, at: new Date().toISOString() }) : null;
+    await problemStore.saveStatementAnalysis(problemId, { statement, revision, analysis: out.analysis, cache });
   }
 
   ai.log("Process pipeline success", `${out.tests.length} tests, analysis=${analysisRes.status === "fulfilled"}`);
