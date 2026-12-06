@@ -131,7 +131,7 @@ export function initLanguage(app) {
   };
 
   const translateVisibleUi = async () => {
-    if (translating || translationUnavailable) return;
+    if (translating || translationUnavailable || app.state.aiSettings?.hasKey !== true) return;
     const targetLanguage = app.state.uiLanguage;
     const nodesByText = collectFragments();
     const fragments = [...nodesByText.keys()].slice(0, 60);
@@ -157,6 +157,10 @@ export function initLanguage(app) {
     } catch (error) {
       if (epoch !== translationEpoch) return;
       if (error?.data?.code === "NO_KEY") translationUnavailable = true;
+      else if (error?.aborted) {
+        translationUnavailable = true;
+        app.toast?.(error.message || "Đã hủy dịch giao diện.", "err");
+      }
       else {
         translationFailures += 1;
         translationUnavailable = translationFailures >= 3;
@@ -175,6 +179,9 @@ export function initLanguage(app) {
     // MutationObserver passes mutation records, not a delay.
     if (typeof delay !== "number") delay = 180;
     if (!autoTranslationEnabled || translationUnavailable || translating || scanTimer !== null) return;
+    // Curated local strings still apply without a provider. Missing or not-yet-
+    // loaded capability must never cause an automatic network request.
+    if (app.state.aiSettings?.hasKey !== true) { collectFragments(); return; }
     scanTimer = setTimeout(() => { scanTimer = null; translateVisibleUi(); }, delay);
   };
   const observer = new MutationObserver(queueVisibleUiTranslation);

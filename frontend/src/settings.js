@@ -408,6 +408,7 @@ function wire(app) {
       app.state.aiSettings = ai;
       $("set-ai-key").value = "";
       renderSettings(app); // refresh "saved/not set" indicator
+      app.refreshUiTranslations?.();
       app.toast("Đã lưu cài đặt AI", "ok");
     } catch (err) { app.toast(err.message, "err"); }
   });
