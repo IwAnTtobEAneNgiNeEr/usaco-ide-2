@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { api } from "../src/api.js?v=2.2";
 import { initLanguage } from "../src/i18n.js";
 
-function setup(t) {
+function setup(t, { hasKey = true } = {}) {
   const saved = { document: globalThis.document, localStorage: globalThis.localStorage, NodeFilter: globalThis.NodeFilter, MutationObserver: globalThis.MutationObserver, setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, aiTranslateUi: api.aiTranslateUi };
   t.after(() => { Object.assign(globalThis, { document: saved.document, localStorage: saved.localStorage, NodeFilter: saved.NodeFilter, MutationObserver: saved.MutationObserver, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout }); api.aiTranslateUi = saved.aiTranslateUi; });
   const fragment = { nodeValue: "Đây là văn bản giao diện", isConnected: true, parentElement: { closest: () => null } };
@@ -21,10 +21,61 @@ function setup(t) {
     getElementById: () => null, dispatchEvent: () => {},
   };
   globalThis.CustomEvent ||= class {};
-  const app = { state: {}, el: {} };
+  const toasts = [];
+  const app = { state: { aiSettings: { hasKey } }, el: {}, toast: (message, type) => toasts.push({ message, type }) };
   initLanguage(app);
-  return { app, fragment, timers, mutate: () => observer(), async tick() { const item = timers.entries().next().value; if (!item) return false; timers.delete(item[0]); item[1].fn(); for (let i = 0; i < 8; i++) await Promise.resolve(); return true; } };
+  return { app, fragment, timers, toasts, mutate: () => observer(), async tick() { const item = timers.entries().next().value; if (!item) return false; timers.delete(item[0]); item[1].fn(); for (let i = 0; i < 8; i++) await Promise.resolve(); return true; } };
 }
+
+test("fresh missing-key startup and locale changes issue no automatic provider requests", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  let calls = 0;
+  api.aiTranslateUi = async () => { calls++; throw Object.assign(new Error("missing key"), { data: { code: "NO_KEY" } }); };
+  ui.app.refreshUiTranslations();
+  await ui.app.setUiLanguage("en");
+  for (let i = 0; i < 8; i++) { ui.mutate(); await ui.tick(); }
+  assert.equal(calls, 0);
+  assert.equal(document.documentElement.lang, "en");
+  assert.equal(ui.fragment.nodeValue, "Đây là văn bản giao diện");
+  assert.equal(ui.timers.size, 0);
+});
+
+test("saving a newly configured AI key retries translation without restart", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  const old = { getAiSettings: api.getAiSettings, getTemplate: api.getTemplate, saveAiSettings: api.saveAiSettings };
+  t.after(() => Object.assign(api, old));
+  api.getAiSettings = async () => ({ ai: { hasKey: false, baseUrl: "https://synthetic.invalid", model: "synthetic" } });
+  api.getTemplate = async () => ({ template: "", custom: false });
+  let savedPatch;
+  api.saveAiSettings = async patch => { savedPatch = patch; return { ai: { hasKey: true, baseUrl: patch.baseUrl, model: patch.model } }; };
+  let calls = 0;
+  api.aiTranslateUi = async () => { calls++; return { translations: ["Translated after saving"] }; };
+
+  const nodes = new Map();
+  const getNode = id => {
+    if (!nodes.has(id)) nodes.set(id, { value: "", style: {}, addEventListener(type, handler) { this[type] = handler; }, setAttribute() {} });
+    return nodes.get(id);
+  };
+  const fragmentWalker = document.createTreeWalker;
+  document.createTreeWalker = host => host === document.body ? fragmentWalker(host) : { nextNode: () => null };
+  document.getElementById = getNode;
+  document.addEventListener = () => {};
+  document.documentElement.style = { setProperty() {} };
+  ui.app.state.settings = {};
+  ui.app.el.settingsForm = { innerHTML: "" };
+  const { initSettings } = await import("../src/settings.js?b3-fixture");
+  await initSettings(ui.app);
+  await ui.tick();
+  assert.equal(calls, 0, "missing-key initialization never calls the provider");
+  getNode("set-ai-base").value = "https://synthetic.invalid";
+  getNode("set-ai-model").value = "synthetic";
+  getNode("set-ai-key").value = "synthetic-key";
+  await getNode("btn-save-ai").click();
+  assert.equal(savedPatch.apiKey, "synthetic-key");
+  for (let i = 0; i < 4; i++) await ui.tick();
+  assert.equal(calls, 1);
+  assert.equal(ui.fragment.nodeValue, "Translated after saving");
+});
 
 test("malformed provider results have bounded retries despite repeated DOM mutations and can recover", async (t) => {
   const ui = setup(t);
@@ -55,7 +106,19 @@ test("429 and 5xx stop after three attempts, while missing key stops immediately
     for (let i = 0; i < 6; i++) { ui.mutate(); await ui.tick(); }
     assert.equal(calls, expected, code);
     assert.equal(ui.timers.size, 0);
+    if (code !== "NO_KEY") assert.ok(ui.toasts.some(({ type }) => type === "err"), `${code} remains visible`);
   }
+});
+
+test("a non-superseded cancelled translation remains visible and is not retried", async (t) => {
+  const ui = setup(t);
+  let calls = 0;
+  api.aiTranslateUi = async () => { calls++; throw Object.assign(new Error("Synthetic cancellation"), { aborted: true }); };
+  ui.app.refreshUiTranslations();
+  for (let i = 0; i < 6; i++) await ui.tick();
+  assert.equal(calls, 1);
+  assert.ok(ui.toasts.some(({ type }) => type === "err"));
+  assert.equal(ui.timers.size, 0);
 });
 
 test("changing settings aborts the old request and permits a new translation", async (t) => {
