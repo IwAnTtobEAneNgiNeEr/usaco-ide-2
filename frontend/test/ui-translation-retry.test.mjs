@@ -22,9 +22,10 @@ function setup(t, { hasKey = true } = {}) {
   };
   globalThis.CustomEvent ||= class {};
   const toasts = [];
-  const app = { state: { aiSettings: hasKey === null ? null : { hasKey } }, el: {}, toast: (message, type) => toasts.push({ message, type }) };
+  const field = { value: "" };
+  const app = { state: { aiSettings: hasKey === null ? null : { hasKey } }, el: { ioStatement: field, statementStatus: { textContent: "" } }, toast: (message, type) => toasts.push({ message, type }) };
   initLanguage(app);
-  return { app, fragment, timers, toasts, mutate: () => observer(), async tick() { const item = timers.entries().next().value; if (!item) return false; timers.delete(item[0]); item[1].fn(); for (let i = 0; i < 8; i++) await Promise.resolve(); return true; } };
+  return { app, field, fragment, timers, toasts, mutate: () => observer(), async tick() { const item = timers.entries().next().value; if (!item) return false; timers.delete(item[0]); item[1].fn(); for (let i = 0; i < 8; i++) await Promise.resolve(); return true; } };
 }
 
 test("fresh missing-key startup and locale changes issue no automatic provider requests", async (t) => {
@@ -50,6 +51,80 @@ test("unknown capability keeps curated locale available without a provider reque
   await ui.tick();
   assert.equal(ui.fragment.nodeValue, "Save");
   assert.equal(calls, 0);
+});
+
+test("curated dynamic copy returns to its original Vietnamese after EN to VI", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  ui.fragment.nodeValue = "Lưu";
+  await ui.app.setUiLanguage("en");
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Save");
+  await ui.app.setUiLanguage("vi");
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Lưu");
+});
+
+test("reused text nodes adopt new renderer text and still round-trip locale", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  ui.fragment.nodeValue = "Lưu";
+  await ui.app.setUiLanguage("en");
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Save");
+  ui.fragment.nodeValue = "Xóa";
+  ui.mutate();
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Clear");
+  await ui.app.setUiLanguage("vi");
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Xóa");
+});
+
+test("a late translation cannot overwrite updated renderer text", async (t) => {
+  const ui = setup(t);
+  let finish;
+  api.aiTranslateUi = () => new Promise(resolve => { finish = resolve; });
+  ui.app.refreshUiTranslations();
+  await ui.tick();
+  assert.equal(typeof finish, "function");
+  ui.fragment.nodeValue = "Đây là nội dung mới";
+  finish({ translations: ["Stale translated interface"] });
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.equal(ui.fragment.nodeValue, "Đây là nội dung mới");
+});
+
+test("a burst of DOM mutations batches local scans when capability is missing", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  let scans = 0;
+  const walker = document.createTreeWalker;
+  document.createTreeWalker = (...args) => { scans++; return walker(...args); };
+  for (let i = 0; i < 50; i++) ui.mutate();
+  assert.equal(scans, 0, "no synchronous full-DOM scans per mutation");
+  await ui.tick();
+  assert.equal(scans, 1, "burst produces a single deferred scan");
+});
+
+test("missing key skips automatic statement translation, then a saved capability permits retry", async (t) => {
+  const ui = setup(t, { hasKey: false });
+  const oldTranslate = api.aiTranslateStatement, oldSave = api.saveStatementVi;
+  t.after(() => { api.aiTranslateStatement = oldTranslate; api.saveStatementVi = oldSave; });
+  let calls = 0, saves = 0;
+  api.aiTranslateStatement = async () => { calls++; return { statement: "# Tổng hợp" }; };
+  api.saveStatementVi = async () => { saves++; return { ok: true }; };
+  ui.app.state.currentId = "synthetic";
+  ui.app.setStatementVariants({ statement: "# Sum", sourceLanguage: "en", statementRevision: "synthetic" });
+  ui.app.state.activeStatementLanguage = "en";
+  ui.field.value = ui.app.state.savedStatement = "# Sum";
+  await ui.app.setUiLanguage("vi");
+  await ui.app.applyStatementLanguage();
+  assert.equal(calls, 0);
+  assert.equal(saves, 0);
+  assert.equal(ui.field.value, "# Sum");
+  ui.app.state.aiSettings = { hasKey: true };
+  ui.app.refreshUiTranslations();
+  await ui.app.applyStatementLanguage();
+  assert.equal(calls, 1);
+  assert.equal(saves, 1);
+  assert.equal(ui.field.value, "# Tổng hợp");
 });
 
 test("saving a newly configured AI key retries translation without restart", async (t) => {
