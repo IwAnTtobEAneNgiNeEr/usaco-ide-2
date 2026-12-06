@@ -25,7 +25,8 @@
     "backend/test/statement-atomic-route.test.js",
     "backend/test/statement-analysis-race.test.js",
     "backend/src/judgestate.js",
-    "backend/src/ai.js"
+    "backend/src/ai.js",
+    "frontend/test/synthesizer-provenance.test.mjs"
   ],
   "goal": "Preserve canonical statements and language variants across edits, translation and reload",
   "acceptance": [
@@ -36,7 +37,8 @@
     "Source replacement, language and invalidation recover consistently after interruption; concurrent stale variant and analysis writes are rejected",
     "No-op saves preserve canonical CRLF bytes and trusted receipts; OCR and navigation retain initiating problem context",
     "Judge snapshots and existing list, detail and workspace operations complete without nested-lock deadlock while preserving snapshot consistency",
-    "AI analysis and test generation do not reuse results across materially different provider, source, code or problem context"
+    "AI analysis and test generation do not reuse results across materially different provider, source, code or problem context",
+    "Existing synthesizer provenance regression exercises actual ID validation and never promotes generated candidates to trusted tests"
   ],
   "requiredChecks": [
     "repo-static",
