@@ -161,7 +161,7 @@ function harness(t, {
   t.after(() => assert.deepEqual(unexpected, []));
 
   const app = {
-    state: { settings: {} }, el,
+    state: { settings: {}, aiSettings: { hasKey: true } }, el,
     toast: (message, type) => toasts.push({ message, type }),
     setView() {}, setSaveState() {}, getEditorValue: () => "// Synthetic editor text"
   };
