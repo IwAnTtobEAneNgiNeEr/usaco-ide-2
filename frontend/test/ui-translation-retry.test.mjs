@@ -22,7 +22,7 @@ function setup(t, { hasKey = true } = {}) {
   };
   globalThis.CustomEvent ||= class {};
   const toasts = [];
-  const app = { state: { aiSettings: { hasKey } }, el: {}, toast: (message, type) => toasts.push({ message, type }) };
+  const app = { state: { aiSettings: hasKey === null ? null : { hasKey } }, el: {}, toast: (message, type) => toasts.push({ message, type }) };
   initLanguage(app);
   return { app, fragment, timers, toasts, mutate: () => observer(), async tick() { const item = timers.entries().next().value; if (!item) return false; timers.delete(item[0]); item[1].fn(); for (let i = 0; i < 8; i++) await Promise.resolve(); return true; } };
 }
@@ -38,6 +38,18 @@ test("fresh missing-key startup and locale changes issue no automatic provider r
   assert.equal(document.documentElement.lang, "en");
   assert.equal(ui.fragment.nodeValue, "Đây là văn bản giao diện");
   assert.equal(ui.timers.size, 0);
+});
+
+test("unknown capability keeps curated locale available without a provider request", async (t) => {
+  const ui = setup(t, { hasKey: null });
+  let calls = 0;
+  api.aiTranslateUi = async () => { calls++; return { translations: ["unexpected"] }; };
+  ui.fragment.nodeValue = "Lưu";
+  await ui.app.setUiLanguage("en");
+  ui.mutate();
+  await ui.tick();
+  assert.equal(ui.fragment.nodeValue, "Save");
+  assert.equal(calls, 0);
 });
 
 test("saving a newly configured AI key retries translation without restart", async (t) => {
