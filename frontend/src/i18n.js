@@ -105,22 +105,31 @@ export function initLanguage(app) {
     while ((node = walker.nextNode())) {
       const parent = node.parentElement;
       if (!parent || parent.closest(AUTO_I18N_SKIP)) continue;
-      const source = sources.get(node) ?? node.nodeValue;
-      if (!sources.has(node)) sources.set(node, source);
+      const previous = sources.get(node);
+      // A renderer may reuse a text node with fresh content. Retain our own
+      // last output separately so that new source is not mistaken for it.
+      const source = previous && node.nodeValue === previous.rendered ? previous.source : node.nodeValue;
+      const entry = { source, rendered: node.nodeValue };
+      sources.set(node, entry);
       const text = String(source || "").trim();
       if (!isDisplayFragment(text)) continue;
+      const display = value => {
+        const next = source.replace(text, value);
+        entry.rendered = next;
+        if (node.nodeValue !== next) node.nodeValue = next;
+      };
       const curated = CURATED[target][text];
       if (curated) {
-        if (node.nodeValue !== node.nodeValue.replace(text, curated)) node.nodeValue = node.nodeValue.replace(text, curated);
+        display(curated);
         continue;
       }
       // Already-local text is left intact. This keeps the Vietnamese default
       // fast while still catching any English fragment a renderer introduces.
-      if (inferLanguage(text) === target) continue;
+      if (inferLanguage(text) === target) { display(text); continue; }
       const cacheKey = `${target}\u0000${text}`;
       if (uiCache.has(cacheKey)) {
         const translated = uiCache.get(cacheKey);
-        if (translated && node.nodeValue !== node.nodeValue.replace(text, translated)) node.nodeValue = node.nodeValue.replace(text, translated);
+        if (translated) display(translated);
         continue;
       }
       const list = nodesByText.get(text) || [];
@@ -131,9 +140,10 @@ export function initLanguage(app) {
   };
 
   const translateVisibleUi = async () => {
-    if (translating || translationUnavailable || app.state.aiSettings?.hasKey !== true) return;
+    if (translating || translationUnavailable) return;
     const targetLanguage = app.state.uiLanguage;
     const nodesByText = collectFragments();
+    if (app.state.aiSettings?.hasKey !== true) return;
     const fragments = [...nodesByText.keys()].slice(0, 60);
     if (!fragments.length) return;
     const epoch = translationEpoch;
@@ -151,7 +161,12 @@ export function initLanguage(app) {
         if (!translated) return;
         uiCache.set(`${targetLanguage}\u0000${source}`, translated);
         for (const node of nodesByText.get(source) || []) {
-          if (node.isConnected) node.nodeValue = node.nodeValue.replace(source, translated);
+          const entry = sources.get(node);
+          if (node.isConnected && entry && node.nodeValue === entry.rendered) {
+            const next = entry.source.replace(source, translated);
+            entry.rendered = next;
+            if (node.nodeValue !== next) node.nodeValue = next;
+          }
         }
       });
     } catch (error) {
@@ -179,9 +194,8 @@ export function initLanguage(app) {
     // MutationObserver passes mutation records, not a delay.
     if (typeof delay !== "number") delay = 180;
     if (!autoTranslationEnabled || translationUnavailable || translating || scanTimer !== null) return;
-    // Curated local strings still apply without a provider. Missing or not-yet-
-    // loaded capability must never cause an automatic network request.
-    if (app.state.aiSettings?.hasKey !== true) { collectFragments(); return; }
+    // Debounce local and provider-backed scans alike. A local-only pass still
+    // applies curated strings without making an automatic network request.
     scanTimer = setTimeout(() => { scanTimer = null; translateVisibleUi(); }, delay);
   };
   const observer = new MutationObserver(queueVisibleUiTranslation);
@@ -328,6 +342,11 @@ export function initLanguage(app) {
     }
     if (variants[target]) {
       display(target, variants[target]);
+      return;
+    }
+
+    if (app.state.aiSettings?.hasKey !== true) {
+      display(source, original);
       return;
     }
 
