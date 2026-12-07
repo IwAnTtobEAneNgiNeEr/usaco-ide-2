@@ -4,7 +4,9 @@
   "baseSha": "18ffa810266f882137ee451fa2345c9c1cce02e5",
   "branch": "codex/rebuild/tc-01",
   "worktree": "tc-01",
-  "dependencies": [],
+  "dependencies": [
+    "B3"
+  ],
   "writeScope": [
     "backend/src/applicationprojectstore.js",
     "backend/src/problemstore.js",

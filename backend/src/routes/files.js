@@ -7,15 +7,24 @@ const { asyncHandler, requireProblem } = require("./_util");
 
 const router = express.Router();
 
-// Build a GET/PUT pair for a single text file kind (code/input/expected/notes).
-function bindFileKind(kind) {
+// Build a GET/PUT pair for a single text file kind.
+function bindFileKind(kind, save = async (id, content) => { await problemStore.setFile(id, kind, content); }) {
   router.get(`/:id/${kind}`, requireProblem, asyncHandler(async (req, res) => {
     res.json({ [kind]: await problemStore.getFile(req.problemId, kind) });
   }));
   router.put(`/:id/${kind}`, requireProblem, asyncHandler(async (req, res) => {
-    const content = req.body && typeof req.body[kind] === "string" ? req.body[kind] : "";
-    await problemStore.setFile(req.problemId, kind, content);
-    res.json({ ok: true });
+    const body = req.body || {};
+    if (kind.startsWith("statement") && typeof body[kind] !== "string") {
+      return res.status(400).json({ error: "Statement content must be a string." });
+    }
+    if (kind.startsWith("statement") && (typeof body.expectedStatementHash !== "string" ||
+        typeof body.expectedStatementRevision !== "string" ||
+        (kind !== "statement" && typeof body.expectedVariantHash !== "string"))) {
+      return res.status(428).json({ error: "Reload the problem before saving the statement." });
+    }
+    const content = typeof body[kind] === "string" ? body[kind] : "";
+    const details = await save(req.problemId, content, body);
+    res.json({ ok: true, ...details });
   }));
 }
 
@@ -23,9 +32,13 @@ bindFileKind("code");
 bindFileKind("input");
 bindFileKind("expected");
 bindFileKind("notes");
-bindFileKind("statement");
-bindFileKind("statementEn");
-bindFileKind("statementVi");
+bindFileKind("statement", (id, content, { statementSourceLanguage, expectedStatementHash, expectedStatementRevision }) =>
+  problemStore.replaceStatement(id, content, { sourceLanguage: statementSourceLanguage, expectedStatementHash, expectedStatementRevision }));
+for (const kind of ["statementEn", "statementVi"]) {
+  bindFileKind(kind, async (id, content, { expectedStatementHash, expectedStatementRevision, expectedVariantHash }) => {
+    await problemStore.saveStatementVariant(id, kind, content, { expectedStatementHash, expectedStatementRevision, expectedVariantHash });
+  });
+}
 bindFileKind("mistakes");
 bindFileKind("checker"); // special judge source (SPJ) — used when meta.usesChecker
 
@@ -34,19 +47,15 @@ bindFileKind("checker"); // special judge source (SPJ) — used when meta.usesCh
 // GETs above stay for targeted refreshes.
 router.get("/:id/workspace", requireProblem, asyncHandler(async (req, res) => {
   const id = req.problemId;
-  const [problem, code, input, expected, notes, statement, statementEn, statementVi, tests] = await Promise.all([
-    problemStore.readMeta(id),
+  const [workspace, code, input, expected, notes] = await Promise.all([
+    problemStore.statementWorkspace(id),
     problemStore.getFile(id, "code"),
     problemStore.getFile(id, "input"),
     problemStore.getFile(id, "expected"),
-    problemStore.getFile(id, "notes"),
-    problemStore.getFile(id, "statement"),
-    problemStore.getFile(id, "statementEn"),
-    problemStore.getFile(id, "statementVi"),
-    problemStore.listTests(id)
+    problemStore.getFile(id, "notes")
   ]);
   const truth = await judgeState.contract(id);
-  res.json({ problem: { ...problem, truth }, truth, code, input, expected, notes, statement, statementEn, statementVi, tests });
+  res.json({ ...workspace, problem: { ...workspace.problem, truth }, truth, code, input, expected, notes });
 }));
 
 // ---- Test cases ----------------------------------------------------------

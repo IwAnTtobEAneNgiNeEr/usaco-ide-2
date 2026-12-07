@@ -1,0 +1,43 @@
+{
+  "id": "B3",
+  "role": "frontend",
+  "baseSha": "56b51d88c83479dc45a4d149e81427688791b1c5",
+  "branch": "codex/rebuild/b3",
+  "worktree": "b3",
+  "dependencies": [
+    "B2"
+  ],
+  "writeScope": [
+    "frontend/src/i18n.js",
+    "frontend/src/api.js",
+    "frontend/test/ui-translation-retry.test.mjs",
+    "backend/src/routes/ai.js",
+    "backend/test/ai-ui-translation.test.js",
+    "frontend/src/settings.js",
+    "frontend/test/statement-language-runtime.test.mjs"
+  ],
+  "goal": "Avoid missing-key automatic UI translation failures and restore translation after settings changes",
+  "acceptance": [
+    "Reproduce missing-key startup HTTP 400 with a fresh synthetic profile",
+    "Core locale works without repeated missing-key translation requests",
+    "Setting AI capability enables retry and provider errors and cancellation remain visible",
+    "Observe startup using real contained browser without successful provider calls",
+    "Successful AI settings save refreshes translation eligibility without exposing key contents",
+    "Existing B2 translation regressions run with explicitly configured synthetic AI capability and remain intact"
+  ],
+  "requiredChecks": [
+    "repo-static",
+    "frontend-unit",
+    "contained-backend",
+    "browser"
+  ],
+  "forbiddenActions": [
+    "destructive-git",
+    "remote-write",
+    "baseline-replacement",
+    "uncontained-compiler",
+    "worker-approval"
+  ],
+  "delivery": "LOCAL_ONLY",
+  "reviewer": "verifier"
+}

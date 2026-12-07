@@ -1,10 +1,10 @@
 {
-  "campaign": "FINAL_CLOSEOUT",
+  "campaign": "BOOTSTRAP_CLOSED",
   "verdict": "BOOTSTRAP_PARTIAL",
   "integrationBranch": "rebuild/integration",
-  "delivery": "PUSHED_706a365_DOC_PROGRESS_LOCAL",
+  "delivery": "PUSHED_A1257D9_CLOSURE_DOCS_LOCAL",
   "septemberRecovery": "BLOCKED",
-  "productReconstruction": "NOT_AUTHORIZED",
+  "productReconstruction": "NOT_AUTHORIZED_AWAIT_SPEC",
   "checks": {
     "backup": "PASS",
     "staticBaseline": "PASS",
@@ -44,7 +44,7 @@
     },
     "nativeMxc": "BLOCKED",
     "fullCompiler": "BLOCKED",
-    "browser": "BLOCKED",
+    "browser": "FAIL_SCOPED_INITIAL_PAGE_SMOKE",
     "electron": "NOT_RUN_OPTIONAL_LEGACY",
     "freshRemoteClone": {
       "status": "PASS",
@@ -88,7 +88,7 @@
     "compilerContainment": "BLOCKED",
     "runtimeDataIsolation": "BLOCKED",
     "resourceLimits": "BLOCKED",
-    "baselineScreenshots": "BLOCKED",
+    "baselineScreenshots": "PASS_OBSERVATIONAL_INITIAL_UI",
     "remoteRef": "PASS",
     "sandboxActual": "PASS",
     "browserContainment": "BLOCKED",
@@ -129,11 +129,9 @@
     },
     "ci": {
       "status": "PASS",
-      "remoteHead": "706a3656ab1fa2ac3fdf9108509e531af846796d",
-      "remoteWorkflow": "Repository static checks",
-      "remoteConclusion": "success",
-      "event": "push",
-      "newHarnessStep": "PUBLISHED_AND_PASSED"
+      "remoteHead": "a1257d9848fc9343b0e4fcd501909250f4e7be4b",
+      "runId": 47144191903,
+      "conclusion": "success"
     },
     "gitProtection": {
       "mainProtected": true,
@@ -204,10 +202,29 @@
       "memoryControlNoJobExit": 0,
       "memoryWithJobExit": 1,
       "repeatTimeoutMs": 1816
-    }
+    },
+    "syntheticBrowserSmoke": {
+      "status": "FAIL",
+      "candidate": "a1257d9848fc9343b0e4fcd501909250f4e7be4b",
+      "browser": "Edg/158.0.4370.45",
+      "rootHTTP": 200,
+      "cssLoaded": 20,
+      "scriptsLoaded": 77,
+      "fontsLoaded": 10,
+      "javascriptErrors": 0,
+      "httpFailures": [
+        {
+          "path": "/api/ai/translate-ui",
+          "status": 400
+        }
+      ],
+      "screenshot": "OBSERVATIONAL_NOT_APPROVED_GOLDEN"
+    },
+    "browserAssetObservation": "PASS",
+    "untrustedCpp": "BLOCKED"
   },
-  "next": "Use existing Windows Sandbox for scoped trusted development and browser preflight; keep untrusted C++ blocked. Request exact-SHA authorization for publication of reassessment.",
-  "remoteRef": "706a3656ab1fa2ac3fdf9108509e531af846796d",
+  "next": "STOP. Await explicit owner approval of product specification. Keep untrusted C++ execution blocked.",
+  "remoteRef": "a1257d9848fc9343b0e4fcd501909250f4e7be4b",
   "freshRemoteClone": {
     "status": "PASS",
     "sha": "4eb5d2c5709e3345599388fd807a28939412045f",
@@ -274,6 +291,11 @@
       "candidate": "706a3656ab1fa2ac3fdf9108509e531af846796d",
       "result": "7/7 backend pure/mock tests PASS in guest; 256 KiB guest fixture and <=64 KiB trusted export policy",
       "next": "Dependency/browser preflight for no-compile web smoke"
+    },
+    "J28-CLOSE": {
+      "candidate": "a1257d9848fc9343b0e4fcd501909250f4e7be4b",
+      "result": "Remote SHA and CI PASS; available guest browser smoke completed with HTTP400 recorded, actual assets and screenshot captured",
+      "next": "STOP. Await explicit owner approval of product specification. Keep untrusted C++ execution blocked."
     }
   },
   "workloads": {
@@ -282,5 +304,6 @@
     "untrustedCpp": "BLOCKED_STORAGE_EXPORT_AND_JOB_ISOLATION",
     "hostedMultiUserJudge": "NOT_RUN_OUT_OF_SCOPE"
   },
-  "linuxVmNecessity": "NOT_ESTABLISHED_NO_PROVISIONING"
+  "linuxVmNecessity": "NOT_ESTABLISHED_NO_PROVISIONING",
+  "campaignState": "CLOSED_AWAIT_PRODUCT_SPEC_APPROVAL"
 }

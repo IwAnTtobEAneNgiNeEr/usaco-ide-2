@@ -1,6 +1,9 @@
 {
   "version": 1,
   "contracts": [
+    "tasks/B1.json",
+    "tasks/B2.json",
+    "tasks/B3.json",
     "tasks/TC-01.json",
     "tasks/W1-A.json",
     "tasks/W1-B.json"
@@ -10,5 +13,126 @@
     "W3",
     "W4",
     "W5"
-  ]
+  ],
+  "alignment": {
+    "status": "BATCH_APPROVED_CONTRACTS_PREPARED",
+    "sourceBase": "f6933528ec11434f9c32be40749abde0eec63f4d",
+    "spec": "../docs/product/PRODUCT-SPEC-DRAFT.md",
+    "batch": "../docs/product/FIRST-IMPLEMENTATION-BATCH.md",
+    "executionNote": "Planning metadata only; controller reads contracts, not this alignment. Rebind contracts to integrated HEAD before dispatch.",
+    "tasks": [
+      {
+        "id": "B1",
+        "role": "systems",
+        "dependsOn": [],
+        "scope": "backend/package-lock.json and backend/test/proxy-addr-security.test.js",
+        "acceptance": "Reproduce trust-subnet; patched lock and default-proxy behavior",
+        "regression": "targeted dependency and static; full contained backend when gate open",
+        "rollback": "revert commit",
+        "reference": "PR #4 a5ca374",
+        "review": "verifier and security"
+      },
+      {
+        "id": "B2",
+        "role": "frontend",
+        "dependsOn": [
+          "B1"
+        ],
+        "scope": "problemStore, i18n, editor, main, statement, import documentation and tests; see batch",
+        "acceptance": "Canonical source and variants persist across translation, edit and reload; reject stale responses",
+        "regression": "statement store/frontend, browser synthetic, Truth Core",
+        "rollback": "revert; backup/version before any migration",
+        "reference": "PR #17 cb39171",
+        "review": "verifier"
+      },
+      {
+        "id": "B3",
+        "role": "frontend",
+        "dependsOn": [
+          "B2"
+        ],
+        "scope": "i18n, api, retry tests, optional AI route and route test",
+        "acceptance": "Missing-key startup has no recurring 400; recovery after setting key; other failures surface",
+        "regression": "frontend mocks and contained no-compile browser smoke",
+        "rollback": "revert commit",
+        "reference": "bootstrap J26",
+        "review": "verifier and security"
+      },
+      {
+        "id": "TC-01",
+        "role": "systems",
+        "dependsOn": [
+          "B3"
+        ],
+        "scope": "existing TC-01 contract after rebind, focused eligibility",
+        "acceptance": "Current verified full attempt governs problem origin; direct input independent; reload and stale enforced",
+        "regression": "Truth Core, eligibility, contained AC to stale browser",
+        "rollback": "revert, preserve attempts",
+        "reference": "DMOJ submission model",
+        "review": "verifier"
+      },
+      {
+        "id": "B5",
+        "role": "systems",
+        "dependsOn": [
+          "TC-01"
+        ],
+        "scope": "judge route, judgeState, problemStore, evidenceStore and focused tests",
+        "acceptance": "Concurrent saves and judges bind exact submitted source and fingerprint consistently",
+        "regression": "controlled interleavings, contained Judge and CE restart",
+        "rollback": "revert, preserve attempts",
+        "reference": "DMOJ submission lifecycle",
+        "review": "verifier"
+      },
+      {
+        "id": "B6",
+        "role": "workshop",
+        "dependsOn": [
+          "B5"
+        ],
+        "scope": "applicationProjectStore, xuongRuntime, routes/UI and focused tests",
+        "acceptance": "Checks/Evolve require current revision and stage; old evidence remains readable",
+        "regression": "stale pass after edit, stage mismatch, fail/pass and restart",
+        "rollback": "revert, version and backup if migration",
+        "reference": "Xuong v2 contract",
+        "review": "verifier"
+      },
+      {
+        "id": "B7",
+        "role": "workshop",
+        "dependsOn": [
+          "B6"
+        ],
+        "scope": "attempt linkage, seed materialization, workshop project UX and tests",
+        "acceptance": "Attempt-linked seed and meaningful learner implementation, fail/pass/evolve with provenance",
+        "regression": "contained browser slice and stale/CE/candidate cases",
+        "rollback": "revert code and preserve project data",
+        "reference": "Exercism metadata and CodeCrafters stages",
+        "review": "verifier and security"
+      },
+      {
+        "id": "B8",
+        "role": "frontend",
+        "dependsOn": [
+          "B7"
+        ],
+        "scope": "failure investigation and learning UI after pilot",
+        "acceptance": "Evidence-based progression, frozen legacy and reviewed visual baseline",
+        "regression": "browser accessibility, layout and evidence provenance",
+        "rollback": "revert UI and retain data",
+        "reference": "freeCodeCamp challenge and LeetCode workflow",
+        "review": "verifier"
+      }
+    ],
+    "responsibilities": {
+      "orchestrator": "One editing worker; rebind and integrate serially after review",
+      "explorer": "Read-only source and reference provenance",
+      "architect": "Contracts, dependencies and rollback",
+      "frontend": "Statements, startup and UI",
+      "systems": "Dependency, Truth Core and Judge",
+      "workshop": "Revision-bound requirements and slice",
+      "security": "Dependency, provider and isolation review",
+      "verifier": "Independent exact-candidate review and evidence"
+    }
+  }
 }

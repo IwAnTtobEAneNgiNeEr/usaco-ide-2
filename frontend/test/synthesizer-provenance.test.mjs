@@ -60,7 +60,7 @@ function processHandler() {
   const dependencies = {
     express: { Router: () => router },
     '../settingsStore': { getAiSettings: async () => ({ apiKey: 'mock' }), getSettings: async () => ({}) },
-    '../problemStore': store, '../fileStore': {}, '../markitdown': {}, '../ocr': {}, '../illustration': {},
+    '../problemStore': store, '../fileStore': require('../../backend/src/fileStore.js'), '../markitdown': {}, '../ocr': {}, '../illustration': {},
     '../verifyTests': { verifyWithReference: async () => { verified++; return { note: 'Mock: no reference executed' }; } },
     '../config': {}, '../trustLayer': trust, './_util': { asyncHandler: fn => fn },
     '../ai': { extractSamples: ai.extractSamples, log() {}, analyzeStatement: async () => ({}), generateTests: async () => ({
@@ -122,10 +122,12 @@ test('actual synth create persists AI provenance; copied sample stays candidate 
   assert.equal(output.tests[0].oracleState, 'candidate');
   assert.equal(output.tests[0].expectedKnown, false);
   assert.equal(output.tests[0].provenance, 'generated-unverified');
-  const cached = await processHandler()(meta.id);
-  assert.equal(cached.output.cached, true);
-  assert.equal(cached.verified, 0);
-  assert.equal(cached.output.tests[0].oracleState, 'candidate');
+  const reprocessed = await processHandler()(meta.id);
+  assert.equal(reprocessed.output.cached, undefined);
+  assert.equal(reprocessed.verified, 1);
+  assert.equal(reprocessed.output.tests[0].oracleState, 'candidate');
+  assert.equal(reprocessed.output.tests[0].expectedKnown, false);
+  assert.equal(reprocessed.output.tests[0].provenance, 'generated-unverified');
   assert.equal((await store.readMeta(meta.id)).origin, 'ai-generated');
   const added = await store.addTest(meta.id, { ...output.tests[0], generatedBy: 'ai', oracle: { state: 'trusted', method: 'user-reviewed' } });
   assert.equal((await store.listTests(meta.id))[0].oracle.state, 'candidate');

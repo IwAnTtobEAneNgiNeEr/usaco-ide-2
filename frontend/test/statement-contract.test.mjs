@@ -41,7 +41,7 @@ test("chessboard statements use a dedicated chessboard visual", () => {
 });
 
 test("pasted statements still auto-run and persist generated tests with provenance", () => {
-  assert.match(statement, /ioStatement\.addEventListener\("input", \(\) => \{\s*scheduleSamplePreview\(\);\s*scheduleAuto\(\);\s*\}\)/s);
+  assert.match(statement, /ioStatement\.addEventListener\("input", \(\) => \{\s*app\.state\._statementEditVersion = \(app\.state\._statementEditVersion \|\| 0\) \+ 1;\s*scheduleSamplePreview\(\);\s*scheduleAuto\(\);\s*\}\)/s);
   assert.match(statement, /runPipeline\(app, \{ force: false \}\)/);
   assert.match(statement, /const autoAddable = tests\.filter/);
   assert.match(statement, /await api\.addTest\(app\.state\.currentId/);

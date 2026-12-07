@@ -917,16 +917,18 @@ async function applyGenTests(app, card) {
 
 // Ensure a problem is open before pasting/importing — auto-create an untitled
 // one when none is selected, so "paste → ready" needs no manual New click.
-async function ensureProblem(app) {
-  if (app.state.currentId) return true;
+async function ensureProblem(app, isCurrent) {
   try {
     const stamp = new Date().toLocaleString();
     const { problem } = await api.createProblem({ title: `Untitled — ${stamp}` });
+    if (!isCurrent()) return false;
     await app.refreshProblems();
+    if (!isCurrent()) return false;
+    const editVersion = app.state._statementEditVersion || 0;
     await app.loadProblem(problem.id);
-    return !!app.state.currentId;
+    return app.state.currentId === problem.id && (app.state._statementEditVersion || 0) === editVersion;
   } catch (err) {
-    app.toast(err.message, "err");
+    if (isCurrent()) app.toast(err.message, "err");
     return false;
   }
 }
@@ -934,8 +936,10 @@ async function ensureProblem(app) {
 // ---- Pipeline --------------------------------------------------------------
 
 async function runPipeline(app, { force = false, regen = false } = {}) {
-  if (!app.state.currentId) return;
-  let statement = app.el.ioStatement.value;
+  const id = app.state.currentId;
+  if (!id) return;
+  const variants = app.state.statementVariants;
+  const statement = app.getStatementForAnalysis();
   if (!statement.trim()) {
     if (force) app.toast("Đề bài đang trống.", "err");
     return;
@@ -948,35 +952,42 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
   app.state._processedHash = h;
   const pipelineAbort = new AbortController();
   app.state._pipelineAbort = pipelineAbort;
+  const ownsPipeline = () => id === app.state.currentId && variants === app.state.statementVariants
+    && pipelineAbort === app.state._pipelineAbort;
+  let revision;
+  const isCurrent = () => ownsPipeline() && revision === variants.revision
+    && statement === app.getSourceStatement() && statement === app.getStatementForAnalysis();
   busyStatus(app, "Đang phân tích đề &amp; tạo test…", pipelineAbort);
   app.el.genTestsCard.classList.remove("hidden");
   app.el.genTestsCard.innerHTML = `<div class="card-title">Test do AI tạo</div><div class="muted" style="font-size:12px"><span class="spinner"></span> Đang tạo test…</div>`;
 
   try {
-    await app.persistActiveStatementVariant?.(statement);
-    await api.saveStatement(app.state.currentId, statement);
-    app.state.savedStatement = statement;
+    if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+    revision = variants.revision;
+    if (!isCurrent()) return;
     renderStatement(app);
     refreshExamples(app, statement);
 
     const res = await api.aiProcess({
       problemId: app.state.currentId,
       statement,
+      requireCurrentStatement: true,
+      expectedStatementRevision: revision,
       code: app.getEditorValue(),
       regen // explicit "re-analyze / regenerate" bypasses the server-side disk cache
     }, { signal: pipelineAbort.signal });
 
-    if (res.statement) {
-      app.el.ioStatement.value = res.statement;
-      app.state.savedStatement = res.statement;
-      statement = res.statement;
-    }
+    if (!isCurrent()) return;
 
     if (res.analysis) {
       renderAnalysis(app, res.analysis);
       if (app.state.meta) app.state.meta.analysis = res.analysis;
       if (app.bus) app.bus.emit("analysis:done");
-      try { const { problem } = await api.getProblem(app.state.currentId); app.state.meta = problem; } catch { /* non-fatal */ }
+      try {
+        const { problem } = await api.getProblem(app.state.currentId);
+        if (isCurrent()) app.state.meta = problem;
+      } catch { /* non-fatal */ }
+      if (!isCurrent()) return;
       renderMeta(app);
       app.refreshProblems();
     } else if (res.analysisError) {
@@ -999,6 +1010,7 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
       if (autoAddable.length && (app.state.tests || []).length === 0) {
         try {
           for (const t of autoAddable) {
+            if (!isCurrent()) return;
             await api.addTest(app.state.currentId, { 
               name: t.name, 
               input: t.input, 
@@ -1010,9 +1022,10 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
             });
             added += 1;
           }
-          await app.reloadTests();
-        } catch (err) { app.toast(err.message, "err"); }
+          if (isCurrent()) await app.reloadTests();
+        } catch (err) { if (isCurrent()) app.toast(err.message, "err"); }
       }
+      if (!isCurrent()) return;
       if (added > 0) {
         if (unverified.length) renderGenTests(app, unverified, res.notes);
         else { app.el.genTestsCard.classList.add("hidden"); app.el.genTestsCard.innerHTML = ""; }
@@ -1025,6 +1038,7 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
       if (app.bus) app.bus.emit("tests:generated");
     }
   } catch (err) {
+    if (!ownsPipeline() || statement !== app.getStatementForAnalysis()) return;
     app.state._processedHash = null; // allow retry
     app.el.genTestsCard.classList.add("hidden");
     app.el.genTestsCard.innerHTML = "";
@@ -1039,26 +1053,59 @@ async function runPipeline(app, { force = false, regen = false } = {}) {
       }
     }
   } finally {
-    app.state._pipelineBusy = false;
-    app.state._pipelineAbort = null;
-    if (app.state._pipelinePending) { app.state._pipelinePending = false; runPipeline(app, { force: true }); }
+    if (ownsPipeline()) {
+      app.state._pipelineBusy = false;
+      app.state._pipelineAbort = null;
+      if (app.state._pipelinePending) { app.state._pipelinePending = false; runPipeline(app, { force: true }); }
+    }
   }
 }
 
-// OCR an image/PDF data URL, append the markdown, then auto-run the pipeline.
-async function runOcr(app, dataUrl, mimeType, fileName) {
-  if (!(await ensureProblem(app))) return;
+function captureOcrTarget(app) {
+  const id = app.state.currentId;
+  const variants = app.state.statementVariants;
+  const active = app.state.activeStatementLanguage;
+  const value = app.el.ioStatement.value;
+  const editVersion = app.state._statementEditVersion || 0;
+  const viewVersion = app.state._statementViewVersion || 0;
+  const navigation = app.state._problemNavigationVersion || 0;
+  const isOpen = () => id === app.state.currentId && variants === app.state.statementVariants;
+  const isCurrent = () => isOpen() && active === app.state.activeStatementLanguage && value === app.el.ioStatement.value
+    && (app.state._statementEditVersion || 0) === editVersion
+    && (app.state._statementViewVersion || 0) === viewVersion
+    && (app.state._problemNavigationVersion || 0) === navigation && !app.state._problemNavigationPending;
+  return { id, value, isOpen, isCurrent };
+}
+
+// Read the file and OCR it only while the initiating statement is still current.
+async function runOcr(app, file, mimeType, fileName, target = captureOcrTarget(app)) {
+  let dataUrl;
+  try {
+    if (!target.isCurrent()) return;
+    dataUrl = await fileToDataUrl(file);
+  } catch (err) {
+    if (target.isCurrent()) app.toast(err.message, "err");
+    return;
+  }
+  if (!target.isCurrent()) return;
+  if (!target.id) {
+    if (!(await ensureProblem(app, target.isCurrent))) return;
+    target = captureOcrTarget(app);
+  }
+  const { value, isOpen, isCurrent } = target;
   app.showProblemView();
   const ocrAbort = new AbortController();
   busyStatus(app, `Đang OCR ${escapeHtml(fileName || mimeType || "ảnh")} …`, ocrAbort);
   try {
     const res = await api.aiOcr({ dataUrl, mimeType, fileName }, { signal: ocrAbort.signal });
+    if (!isCurrent()) return;
     const md = (res.markdown || "").trim();
     if (!md) { status(app, `<span class="warn-text">OCR failed: không có nội dung.</span>`); return; }
-    const cur = app.el.ioStatement.value.trim();
+    const cur = value.trim();
     app.el.ioStatement.value = cur ? cur + "\n\n---\n\n" + md : md;
-    await api.saveStatement(app.state.currentId, app.el.ioStatement.value);
-    app.state.savedStatement = app.el.ioStatement.value;
+    const imported = app.el.ioStatement.value;
+    await app.persistActiveStatementVariant(imported);
+    if (!isOpen() || app.el.ioStatement.value !== imported) return;
     app.state._aiAutoDisabled = false;
     if (app.setStatementMode) app.setStatementMode("read");
     const viaLabel = { tesseract: "Tesseract (local)", markitdown: "MarkItDown" }[res.via] || res.via || "OCR";
@@ -1066,6 +1113,7 @@ async function runOcr(app, dataUrl, mimeType, fileName) {
     status(app, `OCR xong (${viaLabel}${cleanLabel}). Đang phân tích…`);
     await runPipeline(app, { force: true });
   } catch (err) {
+    if (!isOpen()) return;
     if (err && err.aborted) { status(app, `Đã hủy OCR.`); return; }
     status(app, `<span class="warn-text">${escapeHtml(err.message)}</span>`);
     if (err.data && err.data.code === "NO_KEY") app.setTab("settings");
@@ -1073,7 +1121,7 @@ async function runOcr(app, dataUrl, mimeType, fileName) {
 }
 
 // Pull an image out of a clipboard/drag DataTransfer or ClipboardItem list.
-async function imageFromClipboardItems(items) {
+function imageFromClipboardItems(items) {
   for (const it of items || []) {
     if (it && it.type && it.type.startsWith("image/")) {
       const blob = it.getAsFile ? it.getAsFile() : it;
@@ -1114,7 +1162,9 @@ export function loadProblemView(app) {
   // trước khi code"). Fire-and-forget; never blocks opening the problem.
   if (app.state.currentId) api.recordEvent(app.state.currentId, "open-statement", {});
 
-  app.state._processedHash = hashOf(app.el.ioStatement.value);
+  app.state._processedHash = hashOf(app.getSourceStatement());
+  app.state._pipelineAbort?.abort();
+  app.state._pipelineAbort = null;
   app.state._pipelineBusy = false;
   app.state._pipelinePending = false;
   app.state.showIllustration = false;
@@ -1205,9 +1255,10 @@ export function initStatement(app) {
   let debounceTimer = null;
   const scheduleAuto = () => {
     clearTimeout(debounceTimer);
+    const variants = app.state.statementVariants;
     debounceTimer = setTimeout(() => {
-      if (app.state._aiAutoDisabled) return;
-      const v = el.ioStatement.value;
+      if (app.state._aiAutoDisabled || variants !== app.state.statementVariants) return;
+      const v = app.getStatementForAnalysis();
       if (v.trim().length < 30) return;            // too short to be a real statement
       if (hashOf(v) === app.state._processedHash) return;
       runPipeline(app, { force: false });
@@ -1222,16 +1273,20 @@ export function initStatement(app) {
     });
   };
   el.ioStatement.addEventListener("input", () => {
+    app.state._statementEditVersion = (app.state._statementEditVersion || 0) + 1;
     scheduleSamplePreview();
     scheduleAuto();
   });
 
   el.btnSaveStatement.addEventListener("click", async () => {
-    if (!app.state.currentId) return;
+    const id = app.state.currentId;
+    if (!id) return;
+    const variants = app.state.statementVariants;
     try {
-      await app.persistActiveStatementVariant?.(el.ioStatement.value);
-      await api.saveStatement(app.state.currentId, el.ioStatement.value);
-      app.state.savedStatement = el.ioStatement.value;
+      await app.waitForStatementWrites(id);
+      if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
+      if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+      if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
       renderStatement(app);
       app.toast("Đã lưu đề bài", "ok");
     } catch (err) { app.toast(err.message, "err"); }
@@ -1241,13 +1296,15 @@ export function initStatement(app) {
     if (!app.state.currentId) return;
     if (el.ioStatement.value.trim() && !confirm("Xoá nội dung đề bài?")) return;
     el.ioStatement.value = "";
-    app.state._processedHash = hashOf("");
-    el.analysisCard.classList.add("hidden"); el.analysisCard.innerHTML = "";
-    el.examplesCard.classList.add("hidden"); el.examplesCard.innerHTML = "";
-    el.genTestsCard.classList.add("hidden"); el.genTestsCard.innerHTML = "";
+    if (app.isSourceStatementActive()) {
+      app.state._processedHash = hashOf("");
+      el.analysisCard.classList.add("hidden"); el.analysisCard.innerHTML = "";
+      el.examplesCard.classList.add("hidden"); el.examplesCard.innerHTML = "";
+      el.genTestsCard.classList.add("hidden"); el.genTestsCard.innerHTML = "";
+    }
     if (app.setStatementMode) app.setStatementMode("edit");
     status(app, "Dán ảnh (Ctrl+V), tải ảnh/PDF, hoặc gõ đề bài — AI sẽ tự phân tích &amp; tạo test.");
-    try { await api.saveStatement(app.state.currentId, ""); app.state.savedStatement = ""; } catch (err) { app.toast(err.message, "err"); }
+    try { await app.persistActiveStatementVariant(); } catch (err) { app.toast(err.message, "err"); }
   });
 
   // Upload image / PDF.
@@ -1256,14 +1313,12 @@ export function initStatement(app) {
     const file = el.imageFile.files[0];
     el.imageFile.value = "";
     if (!file) return;
-    try {
-      const dataUrl = await fileToDataUrl(file);
-      await runOcr(app, dataUrl, file.type, file.name);
-    } catch (err) { app.toast(err.message, "err"); }
+    await runOcr(app, file, file.type, file.name);
   });
 
   // Paste button — read image from the async clipboard API.
   el.btnPasteImage.addEventListener("click", async () => {
+    const target = captureOcrTarget(app);
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) { app.toast("Nhấn Ctrl+V để dán ảnh.", "err"); return; }
       const clipItems = await navigator.clipboard.read().catch((err) => {
@@ -1272,13 +1327,13 @@ export function initStatement(app) {
         }
         throw new Error("Clipboard trống hoặc không đọc được. Hãy chụp màn hình trước.");
       });
+      if (!target.isCurrent()) return;
       let foundImg = false;
       for (const item of clipItems || []) {
         const type = item.types.find((t) => t.startsWith("image/"));
         if (type) {
           const blob = await item.getType(type);
-          const dataUrl = await fileToDataUrl(blob);
-          await runOcr(app, dataUrl, type, "pasted-image");
+          await runOcr(app, blob, type, "pasted-image", target);
           foundImg = true;
           break;
         }
@@ -1287,21 +1342,20 @@ export function initStatement(app) {
         app.toast("Clipboard không có ảnh. Hãy chụp màn hình trước.", "err");
       }
     } catch (err) {
-      app.toast(err.message || "Clipboard bị chặn — bấm vào ô đề bài rồi nhấn Ctrl+V.", "err");
+      if (target.isCurrent()) app.toast(err.message || "Clipboard bị chặn — bấm vào ô đề bài rồi nhấn Ctrl+V.", "err");
     }
   });
 
   // Ctrl+V directly into the statement box.
   el.ioStatement.addEventListener("paste", async (e) => {
-    const found = await imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
+    const found = imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
     if (found) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(found.blob);
-      await runOcr(app, dataUrl, found.type, "pasted-image");
+      await runOcr(app, found.blob, found.type, "pasted-image");
       return;
     }
     const text = e.clipboardData && e.clipboardData.getData("text/plain");
-    if (text && app.handleStatementTextPaste) {
+    if (text && app.replacesWholeStatement()) {
       e.preventDefault();
       await app.handleStatementTextPaste(text);
     }
@@ -1314,11 +1368,10 @@ export function initStatement(app) {
     const typing = t && (t === el.codeEditor || (t.tagName === "INPUT") || (t.tagName === "TEXTAREA" && t !== el.ioStatement));
     if (typing) return;               // let real text fields handle their own paste
     if (t === el.ioStatement) return; // handled by the listener above
-    const found = await imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
+    const found = imageFromClipboardItems(e.clipboardData && e.clipboardData.items);
     if (found) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(found.blob);
-      await runOcr(app, dataUrl, found.type, "pasted-image"); // runOcr auto-creates a problem if none open
+      await runOcr(app, found.blob, found.type, "pasted-image");
     }
   });
 
@@ -1328,8 +1381,7 @@ export function initStatement(app) {
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file && /^image\//.test(file.type)) {
       e.preventDefault();
-      const dataUrl = await fileToDataUrl(file);
-      await runOcr(app, dataUrl, file.type, file.name);
+      await runOcr(app, file, file.type, file.name);
     }
   });
 

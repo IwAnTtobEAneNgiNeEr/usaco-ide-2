@@ -243,18 +243,45 @@ app.refreshProblems = async () => {
   renderProblems(app);
 };
 
-app.clearEditor = () => {
+let problemLoad = 0;
+async function flushStatementBeforeNavigation(requestedLoad) {
+  while (requestedLoad === problemLoad && app.state.currentId) {
+    const pending = app.waitForStatementWrites(app.state.currentId);
+    if (pending) await pending;
+    else if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
+    else break;
+  }
+}
+
+app.clearEditor = async () => {
+  const requestedLoad = ++problemLoad;
+  app.state._problemNavigationVersion = requestedLoad;
+  app.state._problemNavigationPending = true;
+  try {
+    await flushStatementBeforeNavigation(requestedLoad);
+  } catch (err) {
+    if (requestedLoad === problemLoad) {
+      app.state._problemNavigationPending = false;
+      if (app.state.meta) app.el.currentTitle.textContent = app.state.meta.title;
+      app.toast(err.message, "err");
+    }
+    return;
+  }
+  if (requestedLoad !== problemLoad) return;
   app.state.currentId = null;
   app.state.meta = null;
+  app.setStatementVariants({});
   app.state.canvasScene = null;
   app.state.showIllustration = false;
   app.el.editorShell.classList.add("hidden");
   app.el.editorEmpty.classList.remove("hidden");
-  app.el.currentTitle.textContent = "Chưa chọn bài";
+  // Journey sets the localized Home title and selects the Xưởng view before it is shown.
+  if (!app.goHome) app.el.currentTitle.textContent = "Chưa chọn bài";
   app.el.btnRun.disabled = true;
   app.el.btnJudge.disabled = true;
   if (app.refreshSynthAvail) app.refreshSynthAvail();
   renderProblems(app);
+  app.state._problemNavigationPending = false;
 };
 
 function resetOutput() {
@@ -274,9 +301,27 @@ function resetOutput() {
 app.selectProblem = (id) => app.loadProblem(id);
 
 app.loadProblem = async (id) => {
+  const requestedLoad = ++problemLoad;
+  app.state._problemNavigationVersion = requestedLoad;
+  app.state._problemNavigationPending = true;
   try {
+    await flushStatementBeforeNavigation(requestedLoad);
+    await app.waitForStatementWrites(id);
+    if (requestedLoad !== problemLoad) return;
     // One bundled request (meta + files + tests) instead of seven.
-    const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = await api.getWorkspace(id);
+    let workspace;
+    while (true) {
+      const previous = id === app.state.currentId ? { ...app.state.statementVariants } : null;
+      workspace = await api.getWorkspace(id);
+      if (requestedLoad !== problemLoad) return;
+      await flushStatementBeforeNavigation(requestedLoad);
+      if (requestedLoad !== problemLoad) return;
+      // A reload of the current problem may have fetched bytes from before the flush.
+      if (!previous || ["canonical", "en", "vi", "sourceLanguage", "revision"].every(
+        (key) => previous[key] === app.state.statementVariants[key]
+      )) break;
+    }
+    const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = workspace;
     app.state.currentId = id;
     app.state.meta = problem;
     app.state.canvasScene = null;
@@ -297,15 +342,14 @@ app.loadProblem = async (id) => {
     setLayoutMode(app, getSavedLayoutMode());
     renderMeta(app);
     setEditorFiles(app, { code, input, expected, notes, statement });
-    app.setStatementVariants?.({ statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage });
+    app.setStatementVariants?.({
+      statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage, statementRevision: problem.statementRevision
+    });
     app.state.activeStatementLanguage = app.state.statementVariants?.sourceLanguage;
     renderTests(app);
     renderHistory(app);
     loadProblemView(app);
-    // On open, a statement follows the saved UI language unless the learner
-    // explicitly chose to keep its original language.
-    await app.applyStatementLanguage?.();
-    app.el.statementStatus.innerHTML = "Dán ảnh (Ctrl+V), tải ảnh/PDF, hoặc gõ đề bài — AI sẽ tự phân tích &amp; tạo test.";
+    if (!statement.trim()) app.el.statementStatus.innerHTML = "Dán ảnh (Ctrl+V), tải ảnh/PDF, hoặc gõ đề bài — AI sẽ tự phân tích &amp; tạo test.";
     resetOutput();
     if (app.refreshWaReview) app.refreshWaReview();
     if (app.refreshChat) app.refreshChat();
@@ -313,15 +357,22 @@ app.loadProblem = async (id) => {
     renderProblems(app);
     // Remember the last problem so the next launch reopens it (startup = editor).
     try { localStorage.setItem("usaco2.lastProblem", id); } catch { /* private mode */ }
+    // Follow the saved UI language unless the learner chose the original.
+    await app.applyStatementLanguage?.();
   } catch (err) {
-    app.toast(err.message, "err");
+    if (requestedLoad === problemLoad) app.toast(err.message, "err");
+  } finally {
+    if (requestedLoad === problemLoad) app.state._problemNavigationPending = false;
   }
 };
 
 app.reloadTests = async () => {
-  if (!app.state.currentId) return;
+  const id = app.state.currentId;
+  if (!id) return;
+  const variants = app.state.statementVariants;
   try {
-    const { tests } = await api.listTests(app.state.currentId);
+    const { tests } = await api.listTests(id);
+    if (id !== app.state.currentId || variants !== app.state.statementVariants) return;
     app.state.tests = tests;
       app.invalidateJudge?.();
     renderTests(app);
@@ -1279,7 +1330,7 @@ async function boot() {
     } catch { /* private mode */ }
     if (!target && list.length) target = list[0].id; // list is updatedAt-desc
     if (target) await app.loadProblem(target);
-    else app.clearEditor();
+    else await app.clearEditor();
   }
 
   // Workspace environment — restore the saved workspace and apply it as the
