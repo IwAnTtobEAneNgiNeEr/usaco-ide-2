@@ -311,15 +311,17 @@ function verifyAcceptance(attestation, task, candidate) {
   "Independent exact-SHA acceptance required for every criterion in the bound contract");
 }
 
-function verifyWitness(receipt, check, logSha256, key) {
+function verifyExecution(receipt, check, logSha256, key) {
   const body = receipt?.body;
-  allowed(body && receipt.mac === signed(body, key).mac && body.candidate === check.candidate &&
-    body.reviewer === check.reviewer && body.reviewerSession === check.reviewerSession &&
-    Array.isArray(body.observed), "Signed independent live witness required");
-  const matches = body.observed.filter(item => item?.id === check.id);
-  allowed(matches.length === 1 && matches[0].invocationId === check.invocationId &&
-    matches[0].outputSha256 === logSha256 && typeof matches[0].notes === "string" && matches[0].notes.trim(),
-  "Live witness did not observe this exact check invocation and output");
+  allowed(body && receipt.mac === signed(body, key).mac &&
+    body.candidate === check.candidate && body.id === check.id &&
+    body.invocationId === check.invocationId && body.executor === check.executor &&
+    body.environmentSha256 === check.environmentSha256 &&
+    body.inventorySha256 === check.inventorySha256 &&
+    body.planSha256 === digest(JSON.stringify(check)) &&
+    body.outputSha256 === logSha256 && body.exit === 0 &&
+    body.status === "PASS" && body.method === "trusted-controller-execution",
+  "Missing, forged or stale controller execution receipt");
 }
 
 function requireRemote(root, remote, ref, expected) {
@@ -399,7 +401,7 @@ function executeCheck(root, id, options) {
 }
 
 
-function verifyExternalCheck(external, plan, log, expected, key, witness) {
+function verifyExternalCheck(external, plan, log, expected, key, execution) {
   allowed(plan?.body && plan.mac === signed(plan.body, key).mac, "Unapproved check plan");
   const approved = plan.body;
   for (const [name, value] of Object.entries(expected)) {
@@ -439,7 +441,7 @@ function verifyExternalCheck(external, plan, log, expected, key, witness) {
     counts.tests === approved.expectedTests && counts.pass === counts.tests &&
     ["fail", "skipped", "cancelled", "todo"].every(name => counts[name] === 0),
     "Failed, skipped or changed test inventory");
-  verifyWitness(witness, approved, external.outputSha256, key);
+  verifyExecution(execution, approved, external.outputSha256, key);
   return {id: expected.id, status:"PASS", exit:0, outputSha256:external.outputSha256,
     planSha256:digest(exact(plan.body)), counts};
 }

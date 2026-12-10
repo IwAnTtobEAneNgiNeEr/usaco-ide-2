@@ -1,0 +1,7 @@
+# Automated execution evidence
+
+Base f2c7501ca89f48b6b904fd94c8f7b4e7508fd871. Owner approved replacing live observation with controller-owned automated evidence. B3 remains at 64f1614478e34859ac0545ae531c048f644bdbd5; integration remains 28455cad65bdedf9d9a9fc34ba95b8f630fc8d79.
+
+The verifier requires a signed execution receipt bound to candidate, check, invocation, executor, environment, inventory, exact signed plan, output hash and successful exit. Existing per-check TAP validation and independent acceptance remain. Targeted synthetic regression passed 2 / failed 0 / skipped 0. It exercises forged MAC, stale candidate, environment, invocation, plan and output, missing receipt, incomplete TAP and failure status.
+
+BLOCKED: the existing Windows Sandbox runner launches candidate code in the same guest context that can write output files. The host has no verified direct process-exit and output channel for those guest child processes. Hashing or signing guest-writable files would not establish actual execution. No trusted controller-owned collector has been implemented or validated. Therefore no execution receipt is issued, previous B3 exports cannot satisfy the new requirement, and B3 cannot be integrated. Judge and TC-01 remain behind their existing containment and dependency gates. Review and integrate this partial verifier only after the actual collector is implemented and independently evaluated.

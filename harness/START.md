@@ -27,11 +27,11 @@ node $controller integrate $contract $worker $state
 
 Gom các test tương thích với cùng containment và candidate vào **một** phiên Sandbox. Giữ command, inventory, TAP và exit riêng cho từng check. Tách workload khi cần quyền khác. Dùng workload matrix trong [Bootstrap J20–J28](BOOTSTRAP_REPORT.md) và [development.md](../docs/operations/development.md). Với batch deterministic và browser no-compile, dùng source/control chỉ đọc, không map private state hoặc credential homes, tắt network và các kênh chia sẻ, dùng guest runtime và profile synthetic mới cùng output task-owned. C++ và full Judge vẫn cần chứng minh job, disk/export, giới hạn tài nguyên và containment riêng. Dừng khi không đủ điều kiện hoặc có lỗi lặp. Kịch bản B3 đã chuẩn bị nằm ở `m12-b3-witness-64f1614/WITNESS.md` cạnh các worktree sản phẩm.
 
-Controller ký plan đã được verifier kiểm tra **trước khi thực thi**. Verifier độc lập xác nhận từng tiêu chí, quan sát trực tiếp lệnh và kết quả trong guest bằng process view, rồi ghi lại những gì đã quan sát. Xem log sau chạy không thay thế được quan sát trực tiếp. Giữ signer trong private state. HMAC xác thực nội dung mà controller ký, nên chất lượng bằng chứng phụ thuộc việc xác nhận thực tế trước khi ký. Giữ file và log ở dạng dữ liệu.
+Controller ký plan đã được verifier độc lập kiểm tra **trước khi thực thi**. Verifier độc lập review candidate, plan, kết quả và từng tiêu chí. Chủ dự án đã duyệt thay quan sát trực tiếp bằng receipt từ trusted controller trực tiếp khởi chạy và thu thập kết quả. Receipt phải được tạo ngoài quyền ghi của worker và guest, trong private state. HMAC xác thực nội dung được ký nhưng không chứng minh nguồn gốc log do guest có thể ghi.
 
 - `<task>.attestation.json` có `reviewer`, `candidate`, `accepted`, `acceptedCriteria` theo thứ tự hợp đồng và `notes`.
 - Bộ `<task>.<candidate>.<check>.plan.json`, `.log`, `.evidence.json` giữ format do [verifyExternalCheck](scripts/guard.cjs) xác thực.
-- `<task>.<candidate>.witness.json` là một signed object dùng chung cho batch. Body ghi `candidate`, `reviewer`, `reviewerSession` và mảng `observed`, mỗi mục gồm `id`, `invocationId`, `outputSha256`, `notes`. Mỗi lần retry dùng invocation ID mới và plan đã duyệt trước lần chạy đó.
+- `<task>.<candidate>.<check>.execution.json` là receipt do controller tin cậy tạo sau khi trực tiếp xác nhận thực thi và thu kết quả. Body ràng buộc candidate, check, invocation, executor, environment, inventory, plan, output, exit, status và method. **BLOCKED:** controller hiện chưa có collector đáp ứng ranh giới này. Output do guest tự ghi chưa đủ tạo receipt. Mỗi lần retry dùng invocation ID mới và plan đã duyệt trước lần chạy đó.
 
 ## Delivery
 

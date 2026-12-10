@@ -189,9 +189,9 @@ function main([cmd, ...args]) {
   const inspected = g.inspectTask(worker, task, {integration:base});
   g.allowed(saved.includes(inspected.candidate), "Save a controller checkpoint for this exact candidate before review");
   const externalCheck = (id, candidate) => {
-    const witnessFile = path.join(dir, task.id + "." + candidate + ".witness.json");
-    g.checkPath(dir, path.basename(witnessFile));
-    if (!fs.existsSync(witnessFile)) return {id,status:"BLOCKED",reason:"Missing independent live witness"};
+    const executionFile = path.join(dir, task.id + "." + candidate + "." + id + ".execution.json");
+    g.checkPath(dir, path.basename(executionFile));
+    if (!fs.existsSync(executionFile)) return {id,status:"BLOCKED",reason:"Missing trusted controller execution receipt"};
     const name = task.id + "." + candidate + "." + id + ".evidence.json";
     g.checkPath(dir, name);
     if (!fs.existsSync(path.join(dir, name))) return {id,status:"BLOCKED",reason:"Missing exact-SHA runtime evidence"};
@@ -202,7 +202,7 @@ function main([cmd, ...args]) {
     g.allowed(fs.statSync(file).size > 0 && fs.statSync(file).size <= 8 * 1024 * 1024, "Invalid external evidence size");
     const plan = read(path.join(dir, task.id + "." + candidate + "." + id + ".plan.json"));
     return g.verifyExternalCheck(external, plan, fs.readFileSync(file),
-      {id, candidate, reviewer:task.reviewer}, signer, read(witnessFile));
+      {id, candidate, reviewer:task.reviewer}, signer, read(executionFile));
   };
   if (cmd === "evidence") {
     g.requireClean(worker);

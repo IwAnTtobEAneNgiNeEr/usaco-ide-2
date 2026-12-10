@@ -275,25 +275,31 @@ test("external evidence requires an approved plan and exact execution provenance
   const plan=g.signed(body,key);
   const counts={tests:2,pass:2,fail:0,skipped:0,cancelled:0,todo:0};
   const evidence={...body,counts,status:"PASS",exit:0,outputSha256:g.digest(log)};
-  const witnessBody = {candidate:base,reviewer:"verifier",reviewerSession:"review-fixture",
-    observed:[{id:body.id,invocationId:body.invocationId,outputSha256:evidence.outputSha256,notes:"Synthetic witness fixture"}]};
-  const witness = g.signed(witnessBody,key);
-  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key), /live witness/);
-  const mismatched = g.signed({...witnessBody,observed:[{...witnessBody.observed[0],invocationId:"replayed"}]},key);
-  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key,mismatched), /exact check invocation/);
-  assert.equal(g.verifyExternalCheck(evidence,plan,log,expected,key,witness).status,"PASS");
+  const executionBody = {candidate:base,id:body.id,invocationId:body.invocationId,executor:body.executor,
+    environmentSha256:body.environmentSha256,inventorySha256:body.inventorySha256,
+    planSha256:g.digest(JSON.stringify(body)),outputSha256:evidence.outputSha256,
+    exit:0,status:"PASS",method:"trusted-controller-execution"};
+  const execution = g.signed(executionBody,key);
+  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key), /controller execution receipt/);
+  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key,{body:executionBody,mac:"0".repeat(64)}), /controller execution receipt/);
+  for (const change of [{candidate:"0".repeat(40)},{invocationId:"replayed"},{environmentSha256:"c".repeat(64)},
+    {planSha256:"d".repeat(64)},{outputSha256:"e".repeat(64)},{exit:1},{status:undefined}]) {
+    assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key,g.signed({...executionBody,...change},key)),
+      /controller execution receipt/);
+  }
+  assert.equal(g.verifyExternalCheck(evidence,plan,log,expected,key,execution).status,"PASS");
   for (const change of [
     {candidate:"0".repeat(40)},{command:["echo","PASS"]},{inventory:["other.test.cjs"]},
     {environmentSha256:"b".repeat(64)},{reviewerSession:"worker-fixture"},{executor:"unknown"},
     {invocationId:"other"},{exit:1},{counts:{...counts,skipped:1}}
-  ]) assert.throws(() => g.verifyExternalCheck({...evidence,...change},plan,log,expected,key));
-  assert.throws(() => g.verifyExternalCheck(evidence,{body,mac:"0".repeat(64)},log,expected,key),/Unapproved check plan/);
+  ]) assert.throws(() => g.verifyExternalCheck({...evidence,...change},plan,log,expected,key,execution));
+  assert.throws(() => g.verifyExternalCheck(evidence,{body,mac:"0".repeat(64)},log,expected,key,execution),/Unapproved check plan/);
   const fake=Buffer.from("PASS");
-  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(fake)},plan,fake,expected,key),/TAP summary/);
+  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(fake)},plan,fake,expected,key,execution),/TAP summary/);
   const duplicate=Buffer.concat([log,log]);
-  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(duplicate)},plan,duplicate,expected,key),/ambiguous/);
+  assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(duplicate)},plan,duplicate,expected,key,execution),/ambiguous/);
   const sameActor=g.signed({...body,reviewerSession:body.workerSession},key);
-  assert.throws(() => g.verifyExternalCheck({...evidence,reviewerSession:body.workerSession},sameActor,log,expected,key),/independent/);
+  assert.throws(() => g.verifyExternalCheck({...evidence,reviewerSession:body.workerSession},sameActor,log,expected,key,execution),/independent/);
 });
 
 test("an exact-SHA attestation must cover every contract criterion", () => {
