@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const {spawnSync} = require("node:child_process");
 const g = require("../scripts/guard.cjs");
 const schema = require("../schemas/task.json");
 
@@ -77,6 +78,15 @@ test("reject schema errors, duplicate IDs, dangling edges, cycles and concurrent
   assert.throws(() => g.validate([{...a,dependencies:[b.id]},{...b,dependencies:[a.id]}]),/cycle/);
   assert.throws(() => g.validate([a,b]),/Overlapping/);
   assert.doesNotThrow(() => g.validate([a,{...b,dependencies:[a.id]}]));
+});
+
+test("the canonical task graph uses contract dependencies and rejects a second source", () => {
+  const graph = require("../TASK_GRAPH.json");
+  const readContract = p => require("../" + p);
+  const tasks = g.validateGraph(graph, readContract);
+  assert.deepEqual(tasks.get("TC-01").dependencies, ["B3"]);
+  assert.throws(() => g.validateGraph({...graph, alignment:{tasks:[]}}, readContract), /canonical/);
+  assert.throws(() => g.validateGraph(graph, () => tasks.get("B3")), /filename/);
 });
 test("reject unsafe Git, publication and protected baseline attributes", () => {
   const a=define("POLICY",["a.txt"]);
@@ -193,6 +203,66 @@ test("reject files concealed by assume-unchanged or skip-worktree flags", () => 
   assert.throws(() => g.inspectTask(folder,task,options()),/Hidden index flags/);
 });
 
+test("controller recovers a scoped handoff after staging or after committing without a receipt", () => {
+  const task = define("HANDOFF", ["a.txt", "new.txt"]);
+  const folder = worker(task);
+  assert.equal(g.checkpointStatus(folder, task, options()).status, "IMPLEMENTATION_PENDING");
+  dump(folder, "a.txt", "1\n");
+  dump(folder, "new.txt", "new fixture\n");
+  assert.equal(g.checkpointStatus(folder, task, options()).status, "UNCOMMITTED");
+  assert.throws(() => g.review(folder, task, options()), /dirty/);
+  g.git(folder, "add", "--", "a.txt"); // interruption after staging
+  const interrupted = spawnSync(process.execPath, ["-e", [
+    "const [guard, folder, task, options] = process.argv.slice(1);",
+    "require(guard).saveCheckpoint(folder, JSON.parse(task), JSON.parse(options));",
+    "process.exit(71); // Git ref updated, controller receipt not published"
+  ].join("\n"), require.resolve("../scripts/guard.cjs"), folder, JSON.stringify(task),
+  JSON.stringify({integration:base,origin:remote,floor:base,expectedHead:base})], {timeout:45000, encoding:"utf8"});
+  assert.equal(interrupted.status, 71, interrupted.error?.message || interrupted.stderr);
+  const candidate = g.head(folder);
+  assert.notEqual(candidate, base);
+  assert.equal(g.checkpointStatus(folder, task, options()).status, "COMMIT_FOUND");
+  const result = g.saveCheckpoint(folder, task, {...options(), expectedHead:candidate});
+  assert.equal(result.status, "CHECKPOINT_UNVERIFIED");
+  assert.deepEqual(result.changed, ["a.txt", "new.txt"]);
+  assert.equal(g.head(folder), result.candidate);
+  assert.throws(() => g.saveCheckpoint(folder, task, {...options(), expectedHead:base}), /HEAD changed/);
+  const resumed = g.saveCheckpoint(folder, task, {...options(), expectedHead:result.candidate});
+  assert.deepEqual(resumed, result);
+  assert.equal(g.checkpointStatus(folder, task, {...options(), saved:[result.candidate]}).status, "CHECKPOINT_UNVERIFIED");
+  assert.equal(g.checkpointStatus(folder, task, {...options(), integration:g.head(root)}).status, "STALE_BASE");
+  assert.throws(() => g.saveCheckpoint(folder, task, {...options(), integration:g.head(root), expectedHead:result.candidate}), /Stale/);
+});
+
+test("missing checkpoint commit and bad handoffs are reported without moving the worker ref", () => {
+  const task = define("MISSING", ["a.txt"]);
+  const folder = worker(task);
+  const expected = {...options(), expectedHead:base};
+  assert.throws(() => g.saveCheckpoint(folder, task, expected), /No changes/);
+  dump(folder, "a.txt", "ghp_" + "S".repeat(36));
+  assert.throws(() => g.saveCheckpoint(folder, task, expected), /Possible secret/);
+  assert.equal(g.head(folder), base);
+  assert.equal(g.git(folder, "diff", "--cached", "--name-only"), "");
+  dump(folder, "a.txt", "staged\n");
+  g.git(folder, "add", "--", "a.txt");
+  dump(folder, "a.txt", "valid\n");
+  assert.throws(() => g.saveCheckpoint(folder, task, expected), /Divergent staged/);
+  g.git(folder, "add", "--", "a.txt");
+  const result = g.saveCheckpoint(folder, task, expected);
+  g.git(folder, "update-ref", "HEAD", base, result.candidate); // simulate a lost branch update
+  assert.equal(g.checkpointStatus(folder, task, {...options(), saved:[result.candidate]}).status, "MISSING_CHECKPOINT_COMMIT");
+});
+
+test("an empty net task diff cannot pass review", () => {
+  const task = define("CANCELLED", ["a.txt"]);
+  const folder = worker(task);
+  dump(folder, "a.txt", "changed\n");
+  commit(folder, "a.txt");
+  dump(folder, "a.txt", "0\n");
+  commit(folder, "a.txt");
+  assert.throws(() => g.review(folder, task, options()), /no net changes/);
+});
+
 test("external evidence requires an approved plan and exact execution provenance", () => {
   const log=Buffer.from("# tests 2\n# pass 2\n# fail 0\n# skipped 0\n# cancelled 0\n# todo 0\n");
   const expected={id:"frontend-unit",candidate:base,reviewer:"verifier"};
@@ -203,7 +273,13 @@ test("external evidence requires an approved plan and exact execution provenance
   const plan=g.signed(body,key);
   const counts={tests:2,pass:2,fail:0,skipped:0,cancelled:0,todo:0};
   const evidence={...body,counts,status:"PASS",exit:0,outputSha256:g.digest(log)};
-  assert.equal(g.verifyExternalCheck(evidence,plan,log,expected,key).status,"PASS");
+  const witnessBody = {candidate:base,reviewer:"verifier",reviewerSession:"review-fixture",
+    observed:[{id:body.id,invocationId:body.invocationId,outputSha256:evidence.outputSha256,notes:"Synthetic witness fixture"}]};
+  const witness = g.signed(witnessBody,key);
+  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key), /live witness/);
+  const mismatched = g.signed({...witnessBody,observed:[{...witnessBody.observed[0],invocationId:"replayed"}]},key);
+  assert.throws(() => g.verifyExternalCheck(evidence,plan,log,expected,key,mismatched), /exact check invocation/);
+  assert.equal(g.verifyExternalCheck(evidence,plan,log,expected,key,witness).status,"PASS");
   for (const change of [
     {candidate:"0".repeat(40)},{command:["echo","PASS"]},{inventory:["other.test.cjs"]},
     {environmentSha256:"b".repeat(64)},{reviewerSession:"worker-fixture"},{executor:"unknown"},
@@ -216,4 +292,12 @@ test("external evidence requires an approved plan and exact execution provenance
   assert.throws(() => g.verifyExternalCheck({...evidence,outputSha256:g.digest(duplicate)},plan,duplicate,expected,key),/ambiguous/);
   const sameActor=g.signed({...body,reviewerSession:body.workerSession},key);
   assert.throws(() => g.verifyExternalCheck({...evidence,reviewerSession:body.workerSession},sameActor,log,expected,key),/independent/);
+});
+
+test("an exact-SHA attestation must cover every contract criterion", () => {
+  const task = {...define("ACCEPT",["a.txt"]), acceptance:["One", "Two"]};
+  const attestation = {reviewer:"verifier",candidate:base,accepted:true,notes:"Synthetic review"};
+  assert.throws(() => g.verifyAcceptance(attestation, task, base), /every criterion/);
+  assert.throws(() => g.verifyAcceptance({...attestation,acceptedCriteria:["One"]}, task, base), /every criterion/);
+  assert.doesNotThrow(() => g.verifyAcceptance({...attestation,acceptedCriteria:task.acceptance}, task, base));
 });

@@ -17,7 +17,7 @@ const digest = data => crypto.createHash("sha256").update(data).digest("hex");
 
 function run(executable, args, cwd, timeout = 15000) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^(PATH|Path|SystemRoot|SYSTEMROOT|WINDIR|ComSpec|TEMP|TMP|PATHEXT)$/i.test(key)));
+    /^(PATH|SystemRoot|WINDIR|ComSpec|TEMP|TMP|PATHEXT|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL))$/i.test(key)));
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
     GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null" });
   const result = cp.spawnSync(executable, args, {cwd, env, timeout, maxBuffer: 4 * 1024 * 1024, encoding: "buffer", windowsHide: true});
@@ -25,8 +25,12 @@ function run(executable, args, cwd, timeout = 15000) {
   return result;
 }
 
+function gitResult(root, args) {
+  return run("git", ["-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "credential.helper=", ...args], root);
+}
+
 function git(root, ...args) {
-  const result = run("git", ["-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "credential.helper=", ...args], root);
+  const result = gitResult(root, args);
   allowed(result.status === 0, "Git check failed: " + args[0]);
   return result.stdout.toString("utf8");
 }
@@ -117,6 +121,18 @@ function validate(tasks) {
   return byId;
 }
 
+function validateGraph(graph, readContract) {
+  allowed(graph?.version === 1 && Array.isArray(graph.contracts) && Object.keys(graph).length === 2 &&
+    graph.contracts.length > 0 && graph.contracts.length <= 128 &&
+    graph.contracts.every(p => typeof p === "string" && /^tasks\/[A-Z0-9-]+\.json$/.test(p)),
+  "Use TASK_GRAPH.json to list canonical task contracts");
+  return validate(graph.contracts.map(p => {
+    const task = readContract(p);
+    allowed(p === "tasks/" + task?.id + ".json", "Contract filename must match its task ID");
+    return task;
+  }));
+}
+
 const paths = text => text.split("\0").filter(Boolean);
 const head = root => git(root, "rev-parse", "--verify", "HEAD").trim();
 const gitRoot = root => git(root, "rev-parse", "--show-toplevel").trim();
@@ -188,12 +204,19 @@ function inventory(root, base, scopes) {
 function scanIntroduced(root, base, candidate) {
   const range = git(root, "rev-list", "--max-count=65", base + ".." + candidate).trim().split("\n").filter(Boolean);
   allowed(range.length <= 64, "Commit range too large");
-  const protectedFiles = /(^|\/)(?:\.env(?!\.example$)(?:\.|$)|id_(?:rsa|ed25519)|credentials(?:\.|$)|(?:profile|node_modules|user-data|workspace|data)\/)/i;
-  const secret = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|AKIA[A-Z0-9]{16})\b/;
   for (const commit of range) {
     const patch = git(root, "show", "--format=", "--no-ext-diff", "--no-textconv", "-m", "--no-renames", "--diff-filter=AMT", "--unified=0", commit);
-    allowed(!patch.split("\n").some(l => l.startsWith("+++ b/") && protectedFiles.test(l.slice(6))), "Sensitive path introduced");
-    allowed(!patch.split("\n").some(l => l.startsWith("+") && secret.test(l)), "Possible secret introduced");
+    scanPatch(patch);
+  }
+}
+
+const protectedFiles = /(^|\/)(?:\.env(?!\.example$)(?:\.|$)|id_(?:rsa|ed25519)|credentials(?:\.|$)|(?:profile|node_modules|user-data|workspace|data)\/)/i;
+const secret = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-(?:proj-)?[A-Za-z0-9_-]{24,}|AKIA[A-Z0-9]{16})\b/;
+
+function scanPatch(patch) {
+  for (const line of patch.split("\n")) {
+    allowed(!line.startsWith("+++ b/") || !protectedFiles.test(line.slice(6)), "Sensitive path introduced");
+    allowed(!line.startsWith("+") || !secret.test(line), "Possible secret introduced");
   }
 }
 
@@ -211,8 +234,91 @@ function inspectTask(root, task, options = {}) {
   return {candidate, changed};
 }
 
+const statusEntries = root => paths(git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"));
+
 function requireClean(root) {
-  allowed(!git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all").length, "Candidate is dirty");
+  allowed(statusEntries(root).length === 0, "Candidate is dirty");
+}
+
+function containsCommit(root, ancestor, candidate) {
+  allowed(SHA.test(ancestor) && SHA.test(candidate), "Invalid ancestry identity");
+  const result = gitResult(root, ["merge-base", "--is-ancestor", ancestor, candidate]);
+  return result.status === 0;
+}
+
+function checkpointStatus(root, task, options) {
+  const result = inspectTask(root, task, {...options, integration:task.baseSha});
+  const {candidate} = result;
+  const saved = options.saved || [];
+  const missing = saved.find(sha => !containsCommit(root, sha, candidate));
+  let status = "IMPLEMENTATION_PENDING";
+  if (missing) status = "MISSING_CHECKPOINT_COMMIT";
+  else if (options.integration !== task.baseSha) status = "STALE_BASE";
+  else if (statusEntries(root).length) status = "UNCOMMITTED";
+  else if (saved.includes(candidate)) status = "CHECKPOINT_UNVERIFIED";
+  else if (candidate !== task.baseSha) status = "COMMIT_FOUND";
+  return {...result, base:task.baseSha, status, missingCandidate:missing};
+}
+
+function saveCheckpoint(root, task, options) {
+  const inspected = inspectTask(root, task, options);
+  const {candidate} = inspected;
+  const {saved = [], expectedHead} = options;
+  allowed(candidate === expectedHead, "Worker HEAD changed; run resume and inspect the new candidate");
+  allowed(saved.every(sha => containsCommit(root, sha, candidate)),
+    "Missing checkpoint commit; recover the recorded SHA before saving again");
+  scanIntroduced(root, task.baseSha, candidate);
+  const edits = statusEntries(root);
+  if (!edits.length) {
+    allowed(candidate !== task.baseSha, "No changes to checkpoint");
+    return {...inspected, status:"CHECKPOINT_UNVERIFIED"};
+  }
+
+  allowed(edits.every(entry => /^([ AMDT] | [AMDT]|\?\?) /.test(entry)),
+    "Divergent staged and working changes; reconcile the index before checkpointing");
+  const gitDir = git(root, "rev-parse", "--absolute-git-dir").trim();
+  allowed(!["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]
+    .some(entry => fs.existsSync(path.join(gitDir, entry))), "Finish the in-progress Git operation before checkpointing");
+  const filenames = edits.map(entry => entry.slice(3));
+  for (const file of filenames) {
+    allowed(!protectedFiles.test(file), "Sensitive path introduced");
+    const absolute = path.join(root, file);
+    if (!fs.existsSync(absolute)) continue; // Deletion
+    const stat = fs.lstatSync(absolute);
+    allowed(stat.isFile() && stat.size <= 4 * 1024 * 1024, "Checkpoint requires a regular, bounded file: " + file);
+    allowed(!secret.test(fs.readFileSync(absolute, "utf8")), "Possible secret introduced");
+  }
+  scanPatch(git(root, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--unified=0", "--"));
+  // The index is recoverable if interrupted, and the branch moves only after the staged tree has passed scope checks.
+  git(root, "add", "-A", "--", ...filenames);
+  inventory(root, task.baseSha, task.writeScope);
+  allowed(statusEntries(root).every(entry => /^[AMDT]  /.test(entry)), "Worktree changed while staging");
+  const tree = git(root, "write-tree").trim();
+  const next = git(root, "commit-tree", tree, "-p", candidate, "-m", "checkpoint(" + task.id + "): preserve worker handoff").trim();
+  scanIntroduced(root, candidate, next);
+  allowed(tree === git(root, "write-tree").trim(), "Index changed while saving checkpoint");
+  git(root, "update-ref", "-m", "checkpoint " + task.id, "refs/heads/" + task.branch, next, candidate);
+  const savedHead = inspectTask(root, task, options);
+  allowed(savedHead.candidate === next, "Worker HEAD changed after checkpoint; inspect recorded Git history");
+  return {...savedHead, status:"CHECKPOINT_UNVERIFIED"};
+}
+
+function verifyAcceptance(attestation, task, candidate) {
+  allowed(attestation?.reviewer === task.reviewer && attestation.candidate === candidate &&
+    attestation.accepted === true && JSON.stringify(attestation.acceptedCriteria) === JSON.stringify(task.acceptance) &&
+    typeof attestation.notes === "string" && attestation.notes.trim(),
+  "Independent exact-SHA acceptance required for every criterion in the bound contract");
+}
+
+function verifyWitness(receipt, check, logSha256, key) {
+  const body = receipt?.body;
+  allowed(body && receipt.mac === signed(body, key).mac && body.candidate === check.candidate &&
+    body.reviewer === check.reviewer && body.reviewerSession === check.reviewerSession &&
+    Array.isArray(body.observed), "Signed independent live witness required");
+  const matches = body.observed.filter(item => item?.id === check.id);
+  allowed(matches.length === 1 && matches[0].invocationId === check.invocationId &&
+    matches[0].outputSha256 === logSha256 && typeof matches[0].notes === "string" && matches[0].notes.trim(),
+  "Live witness did not observe this exact check invocation and output");
 }
 
 function requireRemote(root, remote, ref, expected) {
@@ -267,6 +373,8 @@ function review(root, task, options) {
   const {candidate, changed} = inspectTask(root, task, options);
   requireClean(root);
   allowed(changed.length && candidate !== task.baseSha, "Durable commit required");
+  allowed(git(root, "diff", "--name-only", task.baseSha, candidate, "--").length > 0,
+    "Candidate has no net changes from its base");
   scanIntroduced(root, task.baseSha, candidate);
   const checks = task.requiredChecks.map(id => executeCheck(root, id, options));
   allowed(checks.every(c => c.status === "PASS"), "Required check(s): " +
@@ -290,7 +398,7 @@ function executeCheck(root, id, options) {
 }
 
 
-function verifyExternalCheck(external, plan, log, expected, key) {
+function verifyExternalCheck(external, plan, log, expected, key, witness) {
   allowed(plan?.body && plan.mac === signed(plan.body, key).mac, "Unapproved check plan");
   const approved = plan.body;
   for (const [name, value] of Object.entries(expected)) {
@@ -330,6 +438,7 @@ function verifyExternalCheck(external, plan, log, expected, key) {
     counts.tests === approved.expectedTests && counts.pass === counts.tests &&
     ["fail", "skipped", "cancelled", "todo"].every(name => counts[name] === 0),
     "Failed, skipped or changed test inventory");
+  verifyWitness(witness, approved, external.outputSha256, key);
   return {id: expected.id, status:"PASS", exit:0, outputSha256:external.outputSha256,
     planSha256:digest(exact(plan.body)), counts};
 }
@@ -359,5 +468,7 @@ function integrationCheck(root, base, candidate, receipts, checks, options) {
 }
 
 module.exports = { ORIGIN, PRESERVED, SHA, allowed, digest, normalize, checkPath, git, head, gitRoot, branch,
-  validate, inventory, assertBase, inspectTask, scanIntroduced, requireClean, requireRemote, check,
-  signed, verifyReceipt, verifyExternalCheck, review, integrationCheck };
+  containsCommit, checkpointStatus, saveCheckpoint,
+  verifyAcceptance,
+  validate, validateGraph, inventory, assertBase, inspectTask, scanIntroduced, requireClean, requireRemote, check,
+  signed, verifyReceipt, verifyExternalCheck, executeCheck, review, integrationCheck };
