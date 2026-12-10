@@ -1,8 +1,7 @@
 # USACO IDE: agent entry point
 
-## Campaign 00 harness
-- On rebuild/integration, start with [harness/START.md](harness/START.md); verify actual state before resuming.
-- Final closeout supersedes earlier Campaign 01 authorization. Product reconstruction and ForgeTransfer direction await explicit owner approval. Preserve the local baseline and use the scope and review gates for editing worktrees.
+## Active work
+- Start at [harness/START.md](harness/START.md) for the task graph, local checkpoint commands and verification. Bootstrap is closed. Follow the approved product batch and the live dependency and workload gates.
 
 ## Authority and scope
 - The original campaign source was ZIP-derived; this checkout has Git ancestry that must be checked against its actual remote and base. Do not invent history for the ZIP or treat it as the latest implementation.
@@ -44,6 +43,6 @@
 - Stay within the task-owned copy. Do not edit the original ZIP, protected baselines, personal profiles, credentials, global config, ACLs, Windows policies, registry, firewall or permanent PATH.
 - No destructive cleanup. Inventory and propose recoverable quarantine first. Never stop an unrecognized process.
 - Remote creation, push, settings/visibility changes, merge, release, history rewrite and deletion need specific owner approval. A repository URL or local test success is not that approval.
-- For an authorized implementation, the orchestrator creates local commits after worker handoff and review of the exact staged paths. Workers cannot write shared Git metadata or publish. Preserve unrelated work and record unfinished checks; if identity, ownership, safety or ancestry is unresolved, report the blocker instead of inventing a commit. A local commit is not an off-machine backup.
+- After reviewing an authorized handoff, use the controller to save the checkpoint. Workers cannot write shared Git metadata or publish. Keep unrelated work and record unfinished checks. Resolve identity, ownership, safety and ancestry before saving. Off-machine backup requires separate authorization.
 - If Git history/auth is uncertain, stop at reconciliation; do not initialize fabricated ancestry. Never copy existing user credentials. Let the owner authenticate manually if needed.
 - Handoff: source identity and before/after SHA-256, exact changed files, commands/environment, pass/fail/skip counts and evidence paths, risks/blockers, rollback, and next task. State separately whether work is uncommitted, committed locally, pushed or in a PR; do not imply a remote result that was not verified.

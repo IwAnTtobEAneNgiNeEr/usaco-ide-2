@@ -1,6 +1,6 @@
 # M1.1 — Dự thảo lộ trình
 
-**Source `ce00fb8ce8e9e9ccd0e7fce6a084027d8aadff97`**. Mốc dưới đây là [P]. `harness/TASK_GRAPH.json` hiện liệt kê TC-01, W1-A và W1-B, rồi W2–W5. Dự thảo nhóm theo rủi ro và hành trình đã thấy. STOP sau M1.1. Các mốc sản phẩm cần owner duyệt từng phạm vi.
+**Source `ce00fb8ce8e9e9ccd0e7fce6a084027d8aadff97`**. Mốc dưới đây là [P]. Các mốc sản phẩm cần owner duyệt từng phạm vi. Xem [task graph](../../harness/TASK_GRAPH.json) và [batch đầu](FIRST-IMPLEMENTATION-BATCH.md) cho công việc đã vào harness.
 
 | Mốc đề xuất | Phụ thuộc và bằng chứng chấp nhận |
 | --- | --- |
@@ -20,7 +20,7 @@
 
 ## Điều kiện thực thi
 
-- Áp gate theo workload trong [Bootstrap J20–J28](../../harness/BOOTSTRAP_REPORT.md). Smoke khởi động đang **FAIL HTTP 400**. Không hạ ngưỡng chấp nhận để làm sạch baseline.
+- Áp gate theo workload trong [Bootstrap J20–J28](../../harness/BOOTSTRAP_REPORT.md). B3 xử lý lỗi HTTP 400 khi khởi động. Xem checkpoint hiện hành qua controller.
 - E2E có compile và full Judge giữ **BLOCKED** đến khi storage/export boundary, per-job isolation và limits được chứng minh. Không dùng HTTP loopback, Job Object hay data root riêng làm bằng chứng đầy đủ.
 - Static và deterministic là hai loại evidence riêng. CI static và mock không đủ để xác nhận lifecycle project, provider thật hay public readiness.
 - Giữ app byte-preservation và rollback theo từng candidate; remote actions cần phê duyệt ref và SHA trước. [Development](../operations/development.md)
