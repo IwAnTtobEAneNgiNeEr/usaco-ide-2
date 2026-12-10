@@ -247,6 +247,8 @@ test("missing checkpoint commit and bad handoffs are reported without moving the
   g.git(folder, "add", "--", "a.txt");
   dump(folder, "a.txt", "valid\n");
   assert.throws(() => g.saveCheckpoint(folder, task, expected), /Divergent staged/);
+  g.git(folder, "rm", "--cached", "-f", "--", "a.txt");
+  assert.throws(() => g.saveCheckpoint(folder, task, expected), /Divergent staged/);
   g.git(folder, "add", "--", "a.txt");
   const result = g.saveCheckpoint(folder, task, expected);
   g.git(folder, "update-ref", "HEAD", base, result.candidate); // simulate a lost branch update

@@ -274,12 +274,13 @@ function saveCheckpoint(root, task, options) {
     return {...inspected, status:"CHECKPOINT_UNVERIFIED"};
   }
 
-  allowed(edits.every(entry => /^([ AMDT] | [AMDT]|\?\?) /.test(entry)),
+  const filenames = edits.map(entry => entry.slice(3));
+  allowed(edits.every(entry => /^([ AMDT] | [AMDT]|\?\?) /.test(entry)) &&
+    new Set(filenames.map(normalize)).size === filenames.length,
     "Divergent staged and working changes; reconcile the index before checkpointing");
   const gitDir = git(root, "rev-parse", "--absolute-git-dir").trim();
   allowed(!["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]
     .some(entry => fs.existsSync(path.join(gitDir, entry))), "Finish the in-progress Git operation before checkpointing");
-  const filenames = edits.map(entry => entry.slice(3));
   for (const file of filenames) {
     allowed(!protectedFiles.test(file), "Sensitive path introduced");
     const absolute = path.join(root, file);
