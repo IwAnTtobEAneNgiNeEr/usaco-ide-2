@@ -106,7 +106,14 @@ test("a regular save waits until the submitted Judge snapshot is captured", { ti
     };
     try {
       const snapshot = problemStore.judgeSnapshot(id, { submittedCode: "submitted" });
-      await started;
+      let timer;
+      try {
+        await Promise.race([started, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Submitted source was not written during capture")), 1000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
       const save = problemStore.setFile(id, "code", "later edit");
       release();
       assert.equal((await snapshot).code, "submitted");
