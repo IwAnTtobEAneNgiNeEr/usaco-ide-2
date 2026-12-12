@@ -26,8 +26,8 @@ runtime.runScenario = async ({project,scenarioId,runId}) => {
     registryVersion:registry.REGISTRY_VERSION};
 };
 const ai = require("../../../backend/src/ai");
-ai.chat = async () => JSON.stringify({analysis:{summary:"Lời giải hiện tại đã tìm được đường trên bản đồ.",concepts:["bfs"],constraints:["Chưa đi chéo"],evidenceRefs:[]},
-  pathways:[{id:"maze-navigator",title:"Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
+ai.chat = async ({messages} = {}) => JSON.stringify({analysis:{summary:"Lời giải hiện tại đã tìm được đường trên bản đồ.",concepts:["bfs"],constraints:["Chưa đi chéo"],evidenceRefs:[]},
+  pathways:[{id:"maze-navigator",title:JSON.stringify(messages || []).includes("lối đi mới") ? "Điều hướng kho cập nhật" : "Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
     context:"Nhân viên kho cần đổi tuyến ngay khi lối đi trong kho thay đổi.",application:"Thuật toán duyệt bản đồ để chọn tuyến ngắn tới điểm cần đến.",
     target:"cpp",seedId:"grid-pathfinder",deliverables:[],verification:"Compiler kiểm tra hành vi.",tasks:[],contractCriteria:[]}]});
 const store = require("../../../backend/src/problemStore");
@@ -77,12 +77,50 @@ const {buildApp} = require("../../../backend/server");
     await page.click('[data-xg-cta]');
     const stale = await responsePromise;
     assert.equal(stale.status(),409); assert.equal((await stale.json()).error.code,"STALE_ORIGIN");
-    await page.waitForFunction(() => { const button=document.querySelector('[data-xg-cta]'); return button && !button.disabled; });
-    assert.equal(await page.$('[data-xg-reanalyze]'),null,"baseline: recovery control unexpectedly exists");
-    await shot("03-stale-baseline");
-    console.log("PASS browser baseline: stale session returns 409 and has no recovery control");
+    await page.waitForSelector('[data-xg-reanalyze]',{visible:true});
+    await shot("03-stale-recovery");
     await page.setViewport({width:390,height:844,deviceScaleFactor:1});
-    await shot("04-stale-narrow");
+    await shot("04-recovery-narrow");
+    const bounds = await page.$eval('.xg-sheet', (el) => ({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right}));
+    assert.ok(bounds.left >= 0 && bounds.right <= 390,"recovery dialog fits narrow viewport");
+    await page.setViewport({width:1600,height:940,deviceScaleFactor:1});
+    const analysis = page.waitForResponse((response) => response.url().endsWith('/api/xuong/analyze') && response.request().method() === 'POST');
+    await page.click('[data-xg-reanalyze]');
+    assert.equal((await analysis).status(),200);
+    await page.waitForSelector('input[name="xg-pathway"]',{visible:true});
+    await page.click('input[name="xg-pathway"]');
+    const selected = page.waitForResponse((response) => response.url().endsWith('/select') && response.request().method() === 'POST');
+    await page.click('[data-xg-cta]');
+    assert.equal((await selected).status(),200);
+    await page.waitForSelector('[data-provenance="reference"]',{visible:true});
+    await shot("05-reference");
+    await page.click('[data-xg-cta]');
+    await page.waitForSelector('#aw-run',{visible:true});
+    await page.waitForSelector('.cm-content[contenteditable="true"]',{visible:true});
+    await shot("06-workshop");
+    const run = () => page.waitForResponse((response) => response.url().endsWith('/run') && response.request().method() === 'POST');
+    let response = run(); await page.click('#aw-run'); assert.equal((await response).status(),200);
+    await page.click('[data-xg-tab="checks"]');
+    response = page.waitForResponse((item) => item.url().endsWith('/checks') && item.request().method() === 'POST');
+    await page.click('[data-xg-checks]'); assert.equal((await response).status(),200);
+    await page.waitForSelector('.xg-check[data-state="failing"]',{visible:true});
+    await shot("07-check-fail");
+    await page.click('.cm-content[contenteditable="true"]');
+    await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control');
+    await page.keyboard.type('\n// synthetic learner edit');
+    response = page.waitForResponse((item) => item.url().includes('/files/') && item.request().method() === 'PUT');
+    await page.click('#aw-save'); assert.equal((await response).status(),200);
+    response = run(); await page.click('#aw-run'); assert.equal((await response).status(),200);
+    await page.click('[data-xg-tab="checks"]');
+    response = page.waitForResponse((item) => item.url().endsWith('/checks') && item.request().method() === 'POST');
+    await page.click('[data-xg-checks]'); assert.equal((await response).status(),200);
+    await page.waitForSelector('[data-xg-evolve]',{visible:true});
+    await shot("08-check-pass");
+    response = page.waitForResponse((item) => item.url().endsWith('/evolve') && item.request().method() === 'POST');
+    await page.click('[data-xg-evolve]'); assert.equal((await response).status(),200);
+    await page.waitForFunction(() => document.querySelectorAll('[data-xg-scenario]').length >= 2);
+    await shot("09-evolved");
+    console.log("PASS browser: stale recovery, fail/edit/pass and evolve with simulated execution");
   } finally {
     if (browser) await browser.close();
     if (server) await new Promise((resolve) => server.close(resolve));

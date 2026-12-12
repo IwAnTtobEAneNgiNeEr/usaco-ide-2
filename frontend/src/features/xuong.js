@@ -423,12 +423,12 @@ export function initXuong(app) {
         radio.addEventListener("change", () => { selectedId = radio.value; paintSheet(); });
       });
       const cta = overlay.querySelector("[data-xg-cta]");
-      if (cta) cta.addEventListener("click", () => selectPathway(session.id, selectedId, cta));
+      if (cta) cta.addEventListener("click", () => selectPathway(session.id, selectedId, cta, session.origin?.problemId));
     };
     paintSheet();
   }
 
-  async function selectPathway(sessionId, pathwayId, button) {
+  async function selectPathway(sessionId, pathwayId, button, problemId) {
     button.disabled = true;
     button.textContent = "Đang dựng…";
     try {
@@ -438,6 +438,17 @@ export function initXuong(app) {
       const reference = referenceModel(normalizeReference(raw.reference));
       showReferenceStep(project, reference);
     } catch (error) {
+      if (error.code === "STALE_ORIGIN" && problemId) {
+        overlay.innerHTML = sheetShell(
+          `<div class="xg-empty" role="status"><b>Lời giải hoặc đề bài đã thay đổi</b><span>Phân tích lại để tiếp tục với kết quả Judge hiện tại. Nếu lời giải chưa còn AC, hãy chấm lại trước.</span></div>`,
+          { title: "Cần phân tích lại", sub: "", cta: { label: "Phân tích lại", disabled: false } }
+        );
+        const retry = overlay.querySelector("[data-xg-cta]");
+        retry.setAttribute("data-xg-reanalyze", "");
+        retry.addEventListener("click", () => openPathways(problemId));
+        retry.focus();
+        return;
+      }
       toast(error.message || "Không dựng được sản phẩm.", "err");
       button.disabled = false;
       button.textContent = "Dựng bản của em";
