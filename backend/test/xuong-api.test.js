@@ -251,6 +251,17 @@ test("Checks and Evolve reject stale source and previous-stage runs", async (t) 
   assert.equal((await store.readProject(project.id)).requirements[0].state, "candidate");
   await assert.rejects(store.evolveProject(project.id, {}), { status:409 });
   await store.checkProjectRun(project.id, passedRun.run.id);
+  const current = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const noBehavioralFailure = structuredClone(current);
+  delete noBehavioralFailure._v2Requirements[0].behavioralFailures;
+  fs.writeFileSync(manifestPath, JSON.stringify(noBehavioralFailure));
+  assert.equal((await store.readProject(project.id)).requirements[0].state, "candidate");
+  await assert.rejects(store.evolveProject(project.id, {}), { status:409 });
+  noBehavioralFailure._v2Requirements[0].behavioralFailures = [{registryVersion:require("../src/xuongScenarioRegistry").REGISTRY_VERSION}];
+  fs.writeFileSync(manifestPath, JSON.stringify(noBehavioralFailure));
+  assert.equal((await store.readProject(project.id)).requirements[0].state, "candidate");
+  await assert.rejects(store.evolveProject(project.id, {}), { status:409 });
+  fs.writeFileSync(manifestPath, JSON.stringify(current));
   editable = checked.project.files.find((file) => file.editable);
   project = await store.saveProjectFile(project.id, editable.path, editable.source + "\n// later edit", editable.contentHash);
   await assert.rejects(store.checkProjectRun(project.id, passedRun.run.id), { status: 409, code: "STALE_RUN" });
@@ -259,6 +270,46 @@ test("Checks and Evolve reject stale source and previous-stage runs", async (t) 
   await store.checkProjectRun(project.id, currentRun.run.id);
   await store.evolveProject(project.id, {});
   await assert.rejects(store.checkProjectRun(project.id, currentRun.run.id), { status: 409, code: "STALE_RUN" });
+});
+
+test("only current-registry behavioral failures enable a later pass", async (t) => {
+  const store = require("../src/applicationProjectStore");
+  const runtime = require("../src/xuongRuntime");
+  const registry = require("../src/xuongScenarioRegistry");
+  const previousRun = runtime.runScenario;
+  t.after(() => { runtime.runScenario = previousRun; });
+  let status = "compile-error";
+  let passed = false;
+  runtime.runScenario = async ({ project, scenarioId, runId }) => ({
+    type:"scenario-run", id:runId, projectId:project.id, scenarioId,
+    sourceRevision:runtime.sourceRevision(project.files), status, durationMs:1,
+    eventCount:0, diagnostics:[], _passed:passed, _actual:0, _expected:1,
+    _observable:null, _recipe:null, registryVersion:registry.REGISTRY_VERSION,
+  });
+  const session = await store.createAnalysisSession(
+    {input:"Synthetic behavioral gate",code:"// behavioral gate"}, {provider:provider()});
+  let {project} = await store.selectPathway(session.id,session.pathways[0].id);
+  const scenarioId = session.pathways[0].scenarioId;
+  const compileError = await store.runProjectScenario(project.id,{scenarioId});
+  await store.checkProjectRun(project.id,compileError.run.id);
+  let file = project.files.find((item) => item.editable);
+  project = await store.saveProjectFile(project.id,file.path,file.source + "\n// edit 1",file.contentHash);
+  status = "completed"; passed = true;
+  const green = await store.runProjectScenario(project.id,{scenarioId});
+  assert.equal((await store.checkProjectRun(project.id,green.run.id)).project.requirements[0].state,"candidate");
+  passed = false;
+  const failing = await store.runProjectScenario(project.id,{scenarioId,controlState:{probe:"fail"}});
+  await store.checkProjectRun(project.id,failing.run.id);
+  const manifestPath = path.join(config.APPLICATION_PROJECTS_DIR,project.id,"project.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath,"utf8"));
+  manifest._v2Requirements[0].behavioralFailures[0].registryVersion = "old-registry";
+  fs.writeFileSync(manifestPath,JSON.stringify(manifest));
+  file = project.files.find((item) => item.editable);
+  project = await store.saveProjectFile(project.id,file.path,file.source + "\n// edit 2",file.contentHash);
+  passed = true;
+  const afterUpgrade = await store.runProjectScenario(project.id,{scenarioId});
+  assert.equal((await store.checkProjectRun(project.id,afterUpgrade.run.id)).project.requirements[0].state,"candidate");
+  await assert.rejects(store.evolveProject(project.id,{}),{status:409});
 });
 
 test("compiler failure has diagnostics but never invents preview, and stale source is rejected", async () => {

@@ -5,32 +5,24 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const problemStore = require("../src/problemStore");
+const compilerIdentity = require("../src/compilerIdentity");
+const originalCompilerIdentity = compilerIdentity.getCompilerIdentity;
+compilerIdentity.getCompilerIdentity = async () => ({ digest:"synthetic", resolved:null, available:true });
 const judgeState = require("../src/judgeState");
 const judgeService = require("../src/judgeService");
-const fingerprint = require("../src/judgeFingerprint");
 const workshop = require("../src/applicationProjectStore");
 const runtime = require("../src/xuongRuntime");
 const registry = require("../src/xuongScenarioRegistry");
+const fileStore = require("../src/fileStore");
 const { buildApp } = require("../server");
 
 test("current accepted attempt remains bound through Workshop checks and evolve", async (t) => {
-  const original = { capture: judgeState.capture, judge: judgeService.compileAndJudge, run: runtime.runScenario };
+  const original = { judge: judgeService.compileAndJudge, run: runtime.runScenario };
   t.after(() => {
-    judgeState.capture = original.capture;
+    compilerIdentity.getCompilerIdentity = originalCompilerIdentity;
     judgeService.compileAndJudge = original.judge;
     runtime.runScenario = original.run;
   });
-  judgeState.capture = async (id, { submittedCode, onlyTestId } = {}) => {
-    const snapshot = await problemStore.judgeSnapshot(id, { submittedCode });
-    const tests = snapshot.tests.filter((item) => item.oracle.state === "trusted");
-    const inputs = fingerprint.buildInputs({ code:snapshot.code, tests,
-      settings:fingerprint.effectiveSettings({}), compiler:{ digest:"synthetic" },
-      engine:{ runner:"synthetic" } });
-    if (onlyTestId) { inputs.scope = "single"; inputs.tests = tests.filter((item) => item.id === onlyTestId); }
-    return { meta:snapshot.meta, code:snapshot.code, inputs, tests:inputs.tests,
-      settings:{}, fileMode:null, checker:null, candidateCount:0,
-      judgeFingerprint:fingerprint.fingerprint(inputs), problemFingerprint:fingerprint.fingerprint(inputs) };
-  };
   judgeService.compileAndJudge = async ({ tests }) => ({
     verdict:"AC", compileOk:true, compile:{ stderr:"" },
     results:tests.map((item) => ({testId:item.id,status:"AC",actual:item.expected})),
@@ -69,7 +61,44 @@ test("current accepted attempt remains bound through Workshop checks and evolve"
   await problemStore.setFile(problem.id,"code","changed");
   await assert.rejects(workshop.selectPathway(session.id,session.pathways[0].id), {status:409});
   await problemStore.setFile(problem.id,"code","int main() {}");
-  let {project} = await workshop.selectPathway(session.id,session.pathways[0].id);
+  const writeText = fileStore.writeText;
+  let entered;
+  let release;
+  let laterWriteStarted = false;
+  const started = new Promise((resolve) => { entered = resolve; });
+  const pause = new Promise((resolve) => { release = resolve; });
+  fileStore.writeText = async (file, content) => {
+    if (String(file).includes("xuong") && String(file).includes("files")) {
+      entered();
+      await pause;
+    }
+    if (content === "edited during publication") laterWriteStarted = true;
+    return writeText(file, content);
+  };
+  let project;
+  try {
+    const selecting = workshop.selectPathway(session.id,session.pathways[0].id);
+    let timer;
+    try {
+      await Promise.race([started, selecting.then(() => {
+        throw new Error("Selection completed before the publication pause");
+      }), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Selection did not reach publication")), 5000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+    const editing = problemStore.setFile(problem.id,"code","edited during publication");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(laterWriteStarted,false);
+    release();
+    ({project} = await selecting);
+    await editing;
+    assert.equal(laterWriteStarted,true);
+  } finally {
+    release();
+    fileStore.writeText = writeText;
+  }
   assert.equal(project.origin.attemptId, judged.evidence.runId);
   const scenarioId = session.pathways[0].scenarioId;
   const fail = await workshop.runProjectScenario(project.id,{scenarioId});

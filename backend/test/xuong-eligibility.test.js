@@ -23,7 +23,7 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
   });
   problemStore.problemExists = async () => true;
   problemStore.getFile = async () => "Statement";
-  const captured = { meta: { title: "Synthetic", lastVerdict: "AC" }, code: "int main() {}",
+  const captured = { meta: { title: "Synthetic", lastVerdict: "AC" }, code: "int main() {}", statement:"Statement",
     judgeFingerprint: "synthetic-fingerprint" };
   judgeState.capture = async () => captured;
 
@@ -42,6 +42,7 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
   assert.equal(result.code, "int main() {}");
   assert.equal((await inputContext({ problemId: "synthetic", code: "" })).code, "int main() {}");
   await assert.rejects(inputContext({ problemId: "synthetic", code: "changed" }), { status: 409 });
+  await assert.rejects(inputContext({ problemId: "synthetic", statement: "unrelated" }), { status: 409 });
 });
 
 test("direct input does not require a Judge attempt", async () => {

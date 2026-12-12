@@ -51,6 +51,12 @@ function publicSession(session) {
   };
 }
 
+function hasBehavioralFailure(requirement, revision, registryVersion) {
+  return Array.isArray(requirement.behavioralFailures) && requirement.behavioralFailures.some((failure) =>
+    failure && /^sha256:[a-f0-9]{64}$/.test(failure.sourceRevision || "") &&
+    failure.sourceRevision !== revision && failure.registryVersion === registryVersion);
+}
+
 function publicProject(project, { includeSource = true } = {}) {
   const activeStage = Math.max(0, Number(project._stageIndex) || 0);
   const arc = scenarioRegistry.getArc(project._seedId, activeStage);
@@ -60,7 +66,8 @@ function publicProject(project, { includeSource = true } = {}) {
   const requirement = requirements[activeStage] || requirements.at(-1);
   const revision = runtime.sourceRevision(project.files);
   const requirementState = requirement.state === "met" &&
-    (requirement.verifiedSourceRevision !== revision || requirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION)
+    (requirement.verifiedSourceRevision !== revision || requirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION ||
+      !hasBehavioralFailure(requirement, revision, scenarioRegistry.REGISTRY_VERSION))
     ? "candidate" : requirement.state || "candidate";
   const status = requirementState === "met" ? "ready" : requirementState === "failing" ? "needs-attention" : "building";
   const fileDisplay = (file) => ({
@@ -165,10 +172,7 @@ async function inputContext(body = {}) {
   let origin = { type: "direct-input" };
   if (body.problemId) {
     if (!(await problemStore.problemExists(body.problemId))) throw fail("Problem does not exist.", 404);
-    const [context, savedStatement] = await Promise.all([
-      judgeState.capture(body.problemId),
-      problemStore.getFile(body.problemId, "statement"),
-    ]);
+    const context = await judgeState.capture(body.problemId);
     const truth = await judgeState.contract(body.problemId, { context });
     if (truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC" ||
         !truth.currentAttempt?.id || truth.evidence?.runId !== truth.currentAttempt.id ||
@@ -178,12 +182,16 @@ async function inputContext(body = {}) {
     if (typeof body.code === "string" && body.code !== "" && body.code !== context.code) {
       throw fail("Code đã thay đổi; hãy lưu và Judge lại trước khi mở Xưởng.", 409);
     }
-    statement = statement || savedStatement;
+    if (statement && statement !== context.statement) {
+      throw fail("Đề bài không khớp bài đã Judge; hãy phân tích lại bài hiện tại.", 409);
+    }
+    statement = context.statement;
     code = context.code;
     inputSummary = context.meta.title || "";
     evidenceRefs.push(truth.evidence.href);
     origin = { type: "problem", problemId: body.problemId, title: context.meta.title,
-      attemptId: truth.currentAttempt.id, judgeFingerprint: context.judgeFingerprint };
+      attemptId: truth.currentAttempt.id, judgeFingerprint: context.judgeFingerprint,
+      statementHash: crypto.createHash("sha256").update(statement).digest("hex") };
   }
   if (!statement.trim() && !code.trim()) throw fail("Provide a problem, input or code to analyze.");
   return {
@@ -409,15 +417,32 @@ async function selectPathway(sessionId, pathwayId) {
       _createdAt: at,
       _updatedAt: at,
     };
-    await Promise.all(seed.files.map((file) => fileStore.writeText(path.join(projectDir(project.id), "files", file.path), file.content)));
-    await writeManifest(project);
-    session.status = "selected";
-    session.selectedPathwayId = pathway.id;
-    session.projectId = project.id;
-    session._updatedAt = at;
-    await fileStore.writeJson(sessionPath(session.id), session);
-    const selected = await readProjectDocument(project.id);
-    return { project: publicProject(selected), reference: runtime.referenceStoryboard(selected) };
+    const publish = async () => {
+      await Promise.all(seed.files.map((file) => fileStore.writeText(path.join(projectDir(project.id), "files", file.path), file.content)));
+      await writeManifest(project);
+      session.status = "selected";
+      session.selectedPathwayId = pathway.id;
+      session.projectId = project.id;
+      session._updatedAt = at;
+      await fileStore.writeJson(sessionPath(session.id), session);
+      const selected = await readProjectDocument(project.id);
+      return { project: publicProject(selected), reference: runtime.referenceStoryboard(selected) };
+    };
+    if (session.origin?.type !== "problem") return publish();
+    return fileStore.withLock("settings", () => problemStore.withJudgeSnapshot(session.origin.problemId, async (snapshot) =>
+      fileStore.withLock(`evidence:${session.origin.problemId}`, async () => {
+        const current = await judgeState.capture(session.origin.problemId, { snapshot });
+        const history = await problemStore.listHistory(session.origin.problemId, { meta:snapshot.meta });
+        const truth = await judgeState.contract(session.origin.problemId, { context:current, history });
+        const statementHash = crypto.createHash("sha256").update(snapshot.statement).digest("hex");
+        if (current.judgeFingerprint !== session.origin.judgeFingerprint ||
+            truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC" ||
+            truth.currentAttempt?.id !== session.origin.attemptId ||
+            statementHash !== session.origin.statementHash) {
+          throw Object.assign(fail("Judge evidence hoặc đề bài đã thay đổi; hãy phân tích lại.", 409), { code:"STALE_ORIGIN" });
+        }
+        return publish();
+      })));
   });
 }
 
@@ -511,7 +536,7 @@ async function checkProjectRun(projectId, requestedRunId) {
     const req = (project._v2Requirements || [])[stageIndex];
     if (!req) throw fail("Project thiếu trusted requirement.", 500);
     if (passed) {
-      if (!(req.failedSourceRevisions || []).some((revision) => revision !== run.sourceRevision)) {
+      if (!hasBehavioralFailure(req, run.sourceRevision, run.registryVersion)) {
         // A green baseline must never unlock a capability by itself.
         req.state = "candidate";
       } else {
@@ -523,7 +548,13 @@ async function checkProjectRun(projectId, requestedRunId) {
     } else {
       req.state = "failing";
       req.failureEvidenceIds = [...new Set([...(req.failureEvidenceIds || []), ...evidence.map((item) => item.id)])];
-      req.failedSourceRevisions = [...new Set([...(req.failedSourceRevisions || []), run.sourceRevision])];
+      if (run.status === "completed" && raw.some((item) => item.kind === "simulation" && item.outcome === "fail")) {
+        req.failedSourceRevisions = [...new Set([...(req.failedSourceRevisions || []), run.sourceRevision])];
+        const failures = req.behavioralFailures || [];
+        if (!failures.some((item) => item.sourceRevision === run.sourceRevision && item.registryVersion === run.registryVersion)) {
+          req.behavioralFailures = [...failures, { sourceRevision:run.sourceRevision, registryVersion:run.registryVersion }];
+        }
+      }
     }
     req.verifierIds = [...new Set([...(req.verifierIds || []), runtime.verifierIdFor(project._seedId, stageIndex)])];
     project._v2Requirements[stageIndex] = req;
@@ -617,7 +648,8 @@ async function evolveProject(projectId, request, { provider } = {}) {
     const trustedRequirement = (project._v2Requirements || [])[activeStage];
     if (!trustedRequirement || trustedRequirement.state !== "met" ||
         trustedRequirement.verifiedSourceRevision !== runtime.sourceRevision(project.files) ||
-        trustedRequirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION) {
+        trustedRequirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION ||
+        !hasBehavioralFailure(trustedRequirement, runtime.sourceRevision(project.files), scenarioRegistry.REGISTRY_VERSION)) {
       throw fail("Checks phải có evidence pass sau một lần fail trước khi mở rộng scenario.", 409);
     }
     const nextStage = activeStage + 1;

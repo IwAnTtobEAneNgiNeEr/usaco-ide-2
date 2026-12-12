@@ -1,0 +1,70 @@
+name: Product regression (no compiler)
+
+on:
+  push:
+    branches:
+      - 'codex/verify-slice-*'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.17.0'
+      - name: Install locked backend dependencies without scripts
+        run: npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+      - name: Run synthetic product regressions with network isolated
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_bin="$(readlink -f "$(command -v node)")"
+          sudo unshare --mount --net --propagation private -- /bin/bash -euo pipefail -c '
+            /usr/sbin/ip link set lo up
+            /usr/bin/mount -t tmpfs -o mode=0755,size=512m tmpfs /tmp
+            /usr/bin/mount -t tmpfs -o mode=0755,size=16m tmpfs /var/tmp
+            /usr/bin/mount -t tmpfs -o mode=0755,size=16m tmpfs /dev/shm
+            /usr/bin/mkdir -p /tmp/usaco/source /tmp/usaco/runtime
+            /usr/bin/mount --bind "$1" /tmp/usaco/source
+            /usr/bin/mount -o remount,bind,ro /tmp/usaco/source
+            /usr/bin/install -m 0555 "$2" /tmp/usaco/node
+            /usr/bin/mount -t tmpfs -o mode=0700,size=1m tmpfs /home/runner
+            /usr/bin/chown nobody:nogroup /tmp/usaco/runtime
+            /usr/sbin/runuser -u nobody -- /usr/bin/test -r /tmp/usaco/source/backend/src/judgeState.js
+            if /usr/sbin/runuser -u nobody -- /usr/bin/test -w /tmp/usaco/source/backend/src/judgeState.js; then exit 1; fi
+            if /usr/sbin/runuser -u nobody -- /usr/bin/test -r /home/runner; then exit 1; fi
+            cd /tmp/usaco/source
+            node=/tmp/usaco/node
+            run() {
+              expected="$1"; name="$2"; shift 2
+              root="/tmp/usaco/runtime/$name"
+              /usr/bin/mkdir -p "$root/data" "$root/workspace/problems" "$root/workspace/contests"
+              /usr/bin/chown -R nobody:nogroup "$root"
+              /usr/sbin/runuser -u nobody -- /usr/bin/env -i \
+                HOME="$root" TMPDIR="$root" USACO_IDE_USER_DATA_DIR="$root" \
+                USACO_IDE_HOST=127.0.0.1 USACO_COMPANION_PORT=0 PATH=/nonexistent \
+                "$node" --test-reporter=tap "$@" | /usr/bin/tee "/tmp/usaco/$name.tap"
+              for line in "# pass $expected" "# fail 0" "# cancelled 0" "# todo 0"; do
+                count=$(/usr/bin/grep -Fxc "$line" "/tmp/usaco/$name.tap" || true)
+                if [ "$count" != 1 ]; then exit 1; fi
+              done
+            }
+            run 3 slice --test --test-concurrency=1 \
+              backend/test/practice-workshop-slice.test.js backend/test/xuong-eligibility.test.js
+            run 2 snapshot --test --test-concurrency=1 \
+              --test-name-pattern="concurrent Judge snapshots preserve|a regular save waits" backend/test/problem-store.test.js
+            run 2 workshop --test --test-concurrency=1 \
+              --test-name-pattern="Checks and Evolve reject stale|only current-registry behavioral failures" backend/test/xuong-api.test.js
+            run 2 evidence --test --test-concurrency=1 \
+              --test-name-pattern="only complete immutable|canonical digest" backend/test/truth-core-contract.test.js
+            run 8 artifact --test --test-concurrency=1 backend/test/verified-artifact.test.js
+            run 50 frontend --test --test-concurrency=1 \
+              frontend/test/xuong-eligibility.test.mjs frontend/test/xuong-v2-model.test.mjs
+          ' bash "$GITHUB_WORKSPACE" "$node_bin"

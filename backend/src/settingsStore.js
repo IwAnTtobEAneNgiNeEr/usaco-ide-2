@@ -11,26 +11,28 @@ async function getSettings() {
 const ALLOWED = Object.keys(DEFAULT_SETTINGS);
 
 async function saveSettings(patch = {}) {
-  const current = await getSettings();
-  const next = { ...current };
-  for (const key of ALLOWED) {
-    if (key in patch && patch[key] != null) next[key] = patch[key];
-  }
-  // Light validation / clamping.
-  next.timeMs = Math.min(Math.max(Number(next.timeMs) || 2000, 100), 10000);
-  next.compareMode = ["loose", "strict", "token", "float"].includes(next.compareMode) ? next.compareMode : "loose";
-  next.epsilon = Number(next.epsilon) > 0 ? Number(next.epsilon) : 1e-6;
-  // memoryLimitMB: 0 disables MLE measurement; otherwise clamp to a sane window.
-  next.memoryLimitMB = Number(next.memoryLimitMB) > 0 ? Math.min(Math.max(Math.round(Number(next.memoryLimitMB)), 16), 4096) : 0;
-  next.autosave = Boolean(next.autosave);
-  next.tabSize = Math.min(Math.max(Number(next.tabSize) || 4, 2), 8);
-  next.theme = ["dark", "light"].includes(next.theme) ? next.theme : "dark";
-  next.accentColor = ["amber", "blue", "green", "orange", "purple", "red"].includes(next.accentColor) ? next.accentColor : "amber";
-  next.enableParticles = Boolean(next.enableParticles);
-  next.enableVisualizer = Boolean(next.enableVisualizer);
-  next.momentAuto = Boolean(next.momentAuto);
-  await store.writeJson(SETTINGS_FILE, next);
-  return next;
+  return store.withLock("settings", async () => {
+    const current = await getSettings();
+    const next = { ...current };
+    for (const key of ALLOWED) {
+      if (key in patch && patch[key] != null) next[key] = patch[key];
+    }
+    // Light validation / clamping.
+    next.timeMs = Math.min(Math.max(Number(next.timeMs) || 2000, 100), 10000);
+    next.compareMode = ["loose", "strict", "token", "float"].includes(next.compareMode) ? next.compareMode : "loose";
+    next.epsilon = Number(next.epsilon) > 0 ? Number(next.epsilon) : 1e-6;
+    // memoryLimitMB: 0 disables MLE measurement; otherwise clamp to a sane window.
+    next.memoryLimitMB = Number(next.memoryLimitMB) > 0 ? Math.min(Math.max(Math.round(Number(next.memoryLimitMB)), 16), 4096) : 0;
+    next.autosave = Boolean(next.autosave);
+    next.tabSize = Math.min(Math.max(Number(next.tabSize) || 4, 2), 8);
+    next.theme = ["dark", "light"].includes(next.theme) ? next.theme : "dark";
+    next.accentColor = ["amber", "blue", "green", "orange", "purple", "red"].includes(next.accentColor) ? next.accentColor : "amber";
+    next.enableParticles = Boolean(next.enableParticles);
+    next.enableVisualizer = Boolean(next.enableVisualizer);
+    next.momentAuto = Boolean(next.momentAuto);
+    await store.writeJson(SETTINGS_FILE, next);
+    return next;
+  });
 }
 
 // ---- Personal code template (data/template.cpp) -----------------------------
@@ -50,18 +52,20 @@ async function readTemplateState() {
 
 // Empty/whitespace-only template = reset to the built-in starter.
 async function saveCodeTemplate(text) {
-  const s = text == null ? "" : String(text);
-  if (!s.trim()) {
-    await store.removeFile(TEMPLATE_FILE);
-    return { template: DEFAULT_TEMPLATE, custom: false };
-  }
-  if (Buffer.byteLength(s, "utf8") > LIMITS.maxCodeBytes) {
-    const err = new Error(`Template quá lớn (giới hạn ${Math.round(LIMITS.maxCodeBytes / 1024)}KB).`);
-    err.status = 400;
-    throw err;
-  }
-  await store.writeText(TEMPLATE_FILE, s);
-  return { template: s, custom: true };
+  return store.withLock("settings", async () => {
+    const s = text == null ? "" : String(text);
+    if (!s.trim()) {
+      await store.removeFile(TEMPLATE_FILE);
+      return { template: DEFAULT_TEMPLATE, custom: false };
+    }
+    if (Buffer.byteLength(s, "utf8") > LIMITS.maxCodeBytes) {
+      const err = new Error(`Template quá lớn (giới hạn ${Math.round(LIMITS.maxCodeBytes / 1024)}KB).`);
+      err.status = 400;
+      throw err;
+    }
+    await store.writeText(TEMPLATE_FILE, s);
+    return { template: s, custom: true };
+  });
 }
 
 // ---- AI settings (stored separately so the key never mixes into UI config) ----

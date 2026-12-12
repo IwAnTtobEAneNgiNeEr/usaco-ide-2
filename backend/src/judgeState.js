@@ -2,11 +2,12 @@
 const fs = require("node:fs"), os = require("node:os");
 const fingerprint = require("./judgeFingerprint"), { getCompilerIdentity } = require("./compilerIdentity");
 const engine = { node: process.version, platform: process.platform, arch: process.arch, cpus: os.cpus().length, concurrencyPolicy: "half-cores-max4-reconfirm-tle-v1", runner: fingerprint.hash(fs.readFileSync(require.resolve("./runCpp"), "utf8") + fs.readFileSync(require.resolve("./judgeService"), "utf8")) };
-async function capture(id, { scope = "full", onlyTestId, submittedCode } = {}) {
+async function capture(id, { scope = "full", onlyTestId, submittedCode, snapshot } = {}) {
   const store = require("./problemStore"), settingsStore = require("./settingsStore");
   const settings = await settingsStore.getSettings(), compiler = await getCompilerIdentity(settings);
   {
-    const { meta, code, tests: allTests, input, expected, checker: savedChecker } = await store.judgeSnapshot(id, { submittedCode });
+    const { meta, code, tests: allTests, input, expected, checker: savedChecker, statement } =
+      snapshot || await store.judgeSnapshot(id, { submittedCode });
     let tests = allTests.filter(t => t.oracle.state === "trusted");
     if (!tests.length && !allTests.length || scope === "scratch") {
       tests = input.trim() || expected.trim() ? [{ id: "main", name: "Scratch (Input/Expected)", input, expected, oracle: { state: "trusted", method: "user-provided" } }] : [];
@@ -16,12 +17,12 @@ async function capture(id, { scope = "full", onlyTestId, submittedCode } = {}) {
     const problemFingerprint = fingerprint.fingerprint(inputs);
     if (onlyTestId) inputs.tests = inputs.tests.filter(t => t.id === onlyTestId);
     if (onlyTestId) inputs.scope = "single";
-    return { meta, inputs, judgeFingerprint: fingerprint.fingerprint(inputs), problemFingerprint, code, tests: inputs.tests, settings: { ...effective, compilerPath: compiler.resolved || effective.compilerPath, _toolchainFingerprint: compiler.digest }, fileMode, checker, candidateCount: allTests.length - allTests.filter(t => t.oracle.state === "trusted").length };
+    return { meta, inputs, judgeFingerprint: fingerprint.fingerprint(inputs), problemFingerprint, code, statement, tests: inputs.tests, settings: { ...effective, compilerPath: compiler.resolved || effective.compilerPath, _toolchainFingerprint: compiler.digest }, fileMode, checker, candidateCount: allTests.length - allTests.filter(t => t.oracle.state === "trusted").length };
   }
 }
-async function contract(id, { intent = "competitive", context } = {}) {
+async function contract(id, { intent = "competitive", context, history: capturedHistory } = {}) {
   const store = require("./problemStore"), evidence = require("./evidenceStore"), model = require("./verifiedArtifact");
-  const current = context || await capture(id), history = await store.listHistory(id);
+  const current = context || await capture(id), history = capturedHistory || await store.listHistory(id);
   for (const legacy of current.meta.history || []) {
     if (!history.some(h => legacy.id ? h.id === legacy.id : h.at === legacy.at && h.type === legacy.type)) history.push(legacy);
   }

@@ -477,19 +477,27 @@ async function saveStatementVariant(id, kind, text, precondition = {}) {
 
 // Judge needs all inputs under one problem lock. Calling public, locking
 // readers from an already locked capture would deadlock the lock queue.
+async function readJudgeSnapshotUnlocked(id) {
+  const [meta, code, tests, input, expected, statement] = await Promise.all([
+    readMetaUnlocked(id), getFileUnlocked(id, "code"), listTestsUnlocked(id),
+    getFileUnlocked(id, "input"), getFileUnlocked(id, "expected"), readStatementFile(id, "statement")
+  ]);
+  const checker = meta.usesChecker ? await getFileUnlocked(id, "checker") : null;
+  return { meta, code, tests, input, expected, checker, statement };
+}
+
 async function judgeSnapshot(id, { submittedCode } = {}) {
   return withLock(id, async () => {
     if (submittedCode !== undefined) {
       await store.writeText(path.join(store.problemDir(id), FILE_KINDS.code), submittedCode);
       await touchUnlocked(id);
     }
-    const [meta, code, tests, input, expected] = await Promise.all([
-      readMetaUnlocked(id), getFileUnlocked(id, "code"), listTestsUnlocked(id),
-      getFileUnlocked(id, "input"), getFileUnlocked(id, "expected")
-    ]);
-    const checker = meta.usesChecker ? await getFileUnlocked(id, "checker") : null;
-    return { meta, code, tests, input, expected, checker };
+    return readJudgeSnapshotUnlocked(id);
   });
+}
+
+async function withJudgeSnapshot(id, action) {
+  return withLock(id, async () => action(await readJudgeSnapshotUnlocked(id)));
 }
 
 async function statementWorkspace(id) {
@@ -791,7 +799,7 @@ function historyPath(id) {
   return path.join(store.problemDir(id), "history.json");
 }
 
-async function listHistory(id) {
+async function listHistory(id, { meta: capturedMeta } = {}) {
   const raw = await store.readJson(historyPath(id), null);
   const legacy = raw && Array.isArray(raw.entries) ? raw.entries : [];
   const saved = await require("./evidenceStore").listAttempts(id);
@@ -799,7 +807,7 @@ async function listHistory(id) {
   for (const doc of saved) {
     byId.set(doc.run.id, { ...doc.run, cancelled: Boolean(doc.cancelled), code: doc.codeSnapshot.code, stdout: doc.test?.actual || "", stderr: doc.compile.ok ? doc.test?.stderr || "" : doc.compile.stderr, compile: doc.compile, results: doc.results || [], inputSnapshot: doc.inputSnapshot || null, judgeFingerprint: doc.judgeFingerprint || null, scope: doc.scope || (doc.run.type === "judge" ? "full" : "scratch"), legacy: doc.version < 2 });
   }
-  const meta = await readMeta(id);
+  const meta = capturedMeta || await readMeta(id);
   for (const entry of meta.history || []) {
     if (![...byId.values()].some(h => entry.id ? h.id === entry.id : h.at === entry.at && h.type === entry.type)) byId.set(entry.id || `legacy-index-${entry.at}`, { ...entry, legacy: true });
   }
@@ -872,6 +880,7 @@ module.exports = {
   saveStatementVariant,
   statementWorkspace,
   judgeSnapshot,
+  withJudgeSnapshot,
   statementProcessingSnapshot,
   saveStatementAnalysis,
   touch,
