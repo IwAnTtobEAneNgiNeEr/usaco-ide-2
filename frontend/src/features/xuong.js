@@ -482,7 +482,7 @@ export function initXuong(app) {
     let recipe = null;
     let evidence = [];
     let controlState = {};
-    let scenarioId = (live.scenarios[0] && live.scenarios[0].id) || "";
+    let scenarioId = live.scenarios.at(-1)?.id || "";
     let tab = "preview";
     let showReference = false;
     let checksBusy = false;

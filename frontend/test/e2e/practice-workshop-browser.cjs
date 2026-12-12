@@ -150,6 +150,9 @@ const {buildApp} = require("../../../backend/server");
     await page.locator(projectCard).click();
     await page.waitForSelector('#aw-run',{visible:true});
     await page.waitForFunction(() => document.querySelectorAll('[data-xg-scenario]').length >= 2);
+    const activeScenario = await page.$eval('[data-xg-scenario][aria-current="true"]', (el) => el.dataset.xgScenario);
+    const newestScenario = await page.$$eval('[data-xg-scenario]', (els) => els.at(-1).dataset.xgScenario);
+    assert.equal(activeScenario,newestScenario,"reload must select the current stage");
     await shot("11-reloaded");
     console.log("PASS browser: Practice Judge, stale recovery, fail/edit/pass, evolve and reload with simulated execution");
   } finally {
