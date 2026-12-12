@@ -68,3 +68,56 @@ jobs:
             run 50 frontend --test --test-concurrency=1 \
               frontend/test/xuong-eligibility.test.mjs frontend/test/xuong-v2-model.test.mjs
           ' bash "$GITHUB_WORKSPACE" "$node_bin"
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.17.0'
+      - name: Install locked test dependencies without scripts
+        run: npm ci --prefix backend --ignore-scripts --no-audit --no-fund
+      - name: Run isolated synthetic browser baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_bin="$(readlink -f "$(command -v node)")"
+          chrome_bin="$(readlink -f "$(command -v google-chrome)")"
+          "$chrome_bin" --version
+          mkdir "$RUNNER_TEMP/browser-shots"
+          sudo chown nobody:nogroup "$RUNNER_TEMP/browser-shots"
+          sudo unshare --mount --net --propagation private -- /bin/bash -euo pipefail -c '
+            /usr/sbin/ip link set lo up
+            /usr/bin/mount -t tmpfs -o mode=0755,size=512m tmpfs /tmp
+            /usr/bin/mount -t tmpfs -o mode=0755,size=16m tmpfs /var/tmp
+            /usr/bin/mount -t tmpfs -o mode=1777,size=256m tmpfs /dev/shm
+            /usr/bin/mkdir -p /tmp/usaco/source /tmp/usaco/runtime/data /tmp/usaco/runtime/workspace /tmp/usaco/profile /tmp/usaco/shots
+            /usr/bin/mount --bind "$1" /tmp/usaco/source
+            /usr/bin/mount -o remount,bind,ro /tmp/usaco/source
+            /usr/bin/mount --bind "$4" /tmp/usaco/shots
+            /usr/bin/install -m 0555 "$2" /tmp/usaco/node
+            /usr/bin/mount -t tmpfs -o mode=0700,size=1m tmpfs /home/runner
+            /usr/bin/chown -R nobody:nogroup /tmp/usaco/runtime /tmp/usaco/profile
+            /usr/sbin/runuser -u nobody -- /usr/bin/test -r /tmp/usaco/source/backend/src/judgeState.js
+            if /usr/sbin/runuser -u nobody -- /usr/bin/test -w /tmp/usaco/source/backend/src/judgeState.js; then exit 1; fi
+            if /usr/sbin/runuser -u nobody -- /usr/bin/test -r /home/runner; then exit 1; fi
+            cd /tmp/usaco/source
+            /usr/sbin/runuser -u nobody -- /usr/bin/env -i \
+              HOME=/tmp/usaco/runtime TMPDIR=/tmp/usaco/runtime USACO_IDE_USER_DATA_DIR=/tmp/usaco/runtime \
+              USACO_IDE_HOST=127.0.0.1 USACO_COMPANION_PORT=0 PATH=/usr/bin:/bin \
+              USACO_E2E_OUTPUT_DIR=/tmp/usaco/shots USACO_E2E_PROFILE_DIR=/tmp/usaco/profile \
+              USACO_E2E_CHROME_PATH="$3" USACO_E2E_PUPPETEER_PATH=/tmp/usaco/source/backend/node_modules/puppeteer-core \
+              /tmp/usaco/node frontend/test/e2e/practice-workshop-browser.cjs
+          ' bash "$GITHUB_WORKSPACE" "$node_bin" "$chrome_bin" "$RUNNER_TEMP/browser-shots"
+      - name: Upload synthetic browser screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: practice-workshop-browser-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-shots/*.png
+          if-no-files-found: warn
+          retention-days: 7
