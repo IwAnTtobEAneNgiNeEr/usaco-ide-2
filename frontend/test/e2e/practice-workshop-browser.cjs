@@ -102,12 +102,18 @@ const {buildApp} = require("../../../backend/server");
     await page.click('[data-xg-cta]');
     await page.waitForSelector('#aw-run',{visible:true});
     await shot("06-workshop");
-    try { await page.waitForSelector('.cm-content[contenteditable="true"]',{visible:true,timeout:10000}); }
+    const activeEditor = '.aw-editor-host:not(.hidden) .cm-content';
+    try { await page.waitForSelector(activeEditor,{visible:true,timeout:10000}); }
     catch (error) {
       console.error("Editor state:",await page.$eval('#aw-editor-stack', (el) => el.innerText));
       await shot("06-editor-error");
       throw error;
     }
+    assert.equal(await page.$eval(activeEditor, (el) => el.isContentEditable), true);
+    await page.click('.aw-file-tab.is-locked');
+    await page.waitForSelector(activeEditor,{visible:true});
+    assert.equal(await page.$eval(activeEditor, (el) => el.isContentEditable), false,"contract file must be read-only");
+    await page.click('.aw-file-tab:not(.is-locked)');
     const run = () => page.waitForResponse((response) => response.url().endsWith('/run') && response.request().method() === 'POST');
     let response = run(); await page.click('#aw-run'); assert.equal((await response).status(),200);
     await page.click('[data-xg-tab="checks"]');
@@ -115,7 +121,7 @@ const {buildApp} = require("../../../backend/server");
     await page.click('[data-xg-checks]'); assert.equal((await response).status(),200);
     await page.waitForSelector('.xg-check[data-state="failing"]',{visible:true});
     await shot("07-check-fail");
-    await page.click('.cm-content[contenteditable="true"]');
+    await page.click(activeEditor);
     await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control');
     await page.keyboard.type('\n// synthetic learner edit');
     response = page.waitForResponse((item) => item.url().includes('/files/') && item.request().method() === 'PUT');
