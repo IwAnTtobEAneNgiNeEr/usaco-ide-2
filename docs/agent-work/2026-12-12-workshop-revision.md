@@ -1,0 +1,7 @@
+# Workshop revision and stage
+
+Base `28455cad65bdedf9d9a9fc34ba95b8f630fc8d79`, candidate `codex/workshop-revision`. TC-01 edits the input-context section of the same store; this candidate edits project projection, Checks and Evolve. Its regression uses a direct-input project with a synthetic runner and does not depend on Practice eligibility or the Judge candidate. Both candidates require combined review and verification before integration.
+
+Checks previously accepted a run regardless of current source revision or active stage. Rechecking an earlier passing run after a source edit could set the active requirement back to met. The candidate rejects such Checks, records the revision that passed, and requires the same revision for Evolve and current-ready projection. Earlier records remain readable. Legacy met states without a bound source revision require fresh Checks before Evolve. The synthetic regression covers fail, edit, pass, later edit, stale Checks, blocked Evolve and an earlier-stage replay.
+
+Reference: [CodeCrafters stage definition at 7d715ab](https://github.com/codecrafters-io/build-your-own-redis/blob/7d715ab7545cfa7b9d294fe769625407e4f5a50e/course-definition.yml). No upstream code copied. Owner authorized implementation with runtime verification pending; no test, server or compiler has been run. Review exact candidate and run contained regressions and browser flow before integration. Roll back by reverting the candidate commit; preserve project data.
