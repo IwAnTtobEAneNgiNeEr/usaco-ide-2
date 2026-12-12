@@ -26,10 +26,14 @@ runtime.runScenario = async ({project,scenarioId,runId}) => {
     registryVersion:registry.REGISTRY_VERSION};
 };
 const ai = require("../../../backend/src/ai");
-ai.chat = async ({messages} = {}) => JSON.stringify({analysis:{summary:"Lời giải hiện tại đã tìm được đường trên bản đồ.",concepts:["bfs"],constraints:["Chưa đi chéo"],evidenceRefs:[]},
-  pathways:[{id:"maze-navigator",title:(messages || []).find((item) => item.role === "user")?.content?.includes("lối đi mới") ? "Điều hướng kho cập nhật" : "Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
+let analysisCalls = 0;
+ai.chat = async ({messages} = {}) => {
+  if ((messages || []).some((item) => item.role === "system" && item.content.includes("kiến trúc sư sản phẩm"))) analysisCalls += 1;
+  return JSON.stringify({analysis:{summary:"Lời giải hiện tại đã tìm được đường trên bản đồ.",concepts:["bfs"],constraints:["Chưa đi chéo"],evidenceRefs:[]},
+  pathways:[{id:"maze-navigator",title:analysisCalls > 1 ? "Điều hướng kho cập nhật" : "Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
     context:"Nhân viên kho cần đổi tuyến ngay khi lối đi trong kho thay đổi.",application:"Thuật toán duyệt bản đồ để chọn tuyến ngắn tới điểm cần đến.",
     target:"cpp",seedId:"grid-pathfinder",deliverables:[],verification:"Compiler kiểm tra hành vi.",tasks:[],contractCriteria:[]}]});
+};
 const store = require("../../../backend/src/problemStore");
 const {buildApp} = require("../../../backend/server");
 (async () => {
