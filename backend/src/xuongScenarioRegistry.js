@@ -244,6 +244,14 @@ int main(){
         observableOutcome: "Preview cho thấy xe không còn lách qua khe giữa hai kệ; tuyến tới ô chéo báo không đi được.",
         requirement: "Chỉ đi chéo khi hai ô kề vuông góc cũng trống, nếu không thì báo không có tuyến.",
       },
+      learningBridge: {
+        intro: "Giữ cách tìm đường hiện tại và kiểm tra thêm khoảng trống quanh mỗi bước chéo.",
+        editInstruction: [
+          "Tìm đoạn xét ô kề trong hàm shortestPath().",
+          "Với bước chéo, chỉ tiếp tục khi cả hai ô kề vuông góc đều nằm trong bản đồ và không bị chặn.",
+          "Chạy build với bản đồ hai kệ chắn chéo; kết quả cần báo không có tuyến.",
+        ].join("\n"),
+      },
       inputSummary: "Bản đồ 2×2 có hai kệ chắn chéo, cần đi từ (0,0) tới (1,1).",
       buildHarness: ({ header }) => `#include "${header}"
 #include <iostream>
