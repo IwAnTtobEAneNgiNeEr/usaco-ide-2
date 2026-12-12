@@ -312,9 +312,11 @@ async function setFile(id, kind, content) {
   });
   const name = fileKindToName(kind);
   if (!name) throw new Error(`Unknown file kind: ${kind}`);
-  await store.writeText(path.join(store.problemDir(id), name), content);
-  await touch(id);
-  return true;
+  return withLock(id, async () => {
+    await store.writeText(path.join(store.problemDir(id), name), content);
+    await touchUnlocked(id);
+    return true;
+  });
 }
 
 const statementKinds = new Set(["statement", "statementEn", "statementVi", "aicache"]);
@@ -475,8 +477,12 @@ async function saveStatementVariant(id, kind, text, precondition = {}) {
 
 // Judge needs all inputs under one problem lock. Calling public, locking
 // readers from an already locked capture would deadlock the lock queue.
-async function judgeSnapshot(id) {
+async function judgeSnapshot(id, { submittedCode } = {}) {
   return withLock(id, async () => {
+    if (submittedCode !== undefined) {
+      await store.writeText(path.join(store.problemDir(id), FILE_KINDS.code), submittedCode);
+      await touchUnlocked(id);
+    }
     const [meta, code, tests, input, expected] = await Promise.all([
       readMetaUnlocked(id), getFileUnlocked(id, "code"), listTestsUnlocked(id),
       getFileUnlocked(id, "input"), getFileUnlocked(id, "expected")

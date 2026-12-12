@@ -5,10 +5,10 @@ const { recordProblemEvent } = require("../recorder"), arenaTurn = require("../a
 const { asyncHandler, requireProblem } = require("./_util");
 const router = express.Router();
 function clientGone(res) { let gone = false; res.on("close", () => { if (!res.writableEnded) gone = true; }); return () => gone; }
-async function saveSubmittedCode(id, body) {
+function submittedCode(body) {
   if (body && typeof body.code === "string") {
     if (Buffer.byteLength(body.code, "utf8") > LIMITS.maxCodeBytes) throw Object.assign(new Error("Source exceeds code size limit."), { status: 400 });
-    await problemStore.setFile(id, "code", body.code);
+    return body.code;
   }
 }
 async function persist(id, context, result, { type, scope, startedAt }) {
@@ -25,8 +25,8 @@ async function persist(id, context, result, { type, scope, startedAt }) {
   return record;
 }
 router.post("/:id/run", requireProblem, asyncHandler(async (req, res) => {
-  const id = req.problemId, startedAt = new Date().toISOString(); await saveSubmittedCode(id, req.body);
-  const context = await judgeState.capture(id, { scope: "scratch" }), scratch = context.tests[0] || { input: "", expected: "" };
+  const id = req.problemId, startedAt = new Date().toISOString();
+  const context = await judgeState.capture(id, { scope: "scratch", submittedCode: submittedCode(req.body) }), scratch = context.tests[0] || { input: "", expected: "" };
   const result = await judgeService.compileAndRun({ code: context.code, settings: context.settings, input: scratch.input, expected: scratch.expected, fileMode: context.fileMode, checker: context.checker });
   await persist(id, context, result, { type: "run", scope: "scratch", startedAt });
   result.completion = { created: false, verified: false, freshWin: false, ratedProgress: false, reason: "Run là bước khám phá và không tạo completion." };
@@ -34,8 +34,8 @@ router.post("/:id/run", requireProblem, asyncHandler(async (req, res) => {
   recordProblemEvent(id, "run", { verdict: result.verdict || "CE" }); res.json(result);
 }));
 router.post("/:id/judge", onlyTestMiddleware, requireProblem, asyncHandler(async (req, res) => {
-  const id = req.problemId, startedAt = new Date().toISOString(), shouldStop = clientGone(res); await saveSubmittedCode(id, req.body);
-  const onlyTestId = req.body?.onlyTestId, single = Boolean(onlyTestId), context = await judgeState.capture(id, { onlyTestId });
+  const id = req.problemId, startedAt = new Date().toISOString(), shouldStop = clientGone(res);
+  const onlyTestId = req.body?.onlyTestId, single = Boolean(onlyTestId), context = await judgeState.capture(id, { onlyTestId, submittedCode: submittedCode(req.body) });
   if (single && !context.tests.length) {
     const exists = (await problemStore.listTests(id)).some(t => t.id === onlyTestId);
     return res.status(exists ? 409 : 404).json({ error: exists ? "Candidate oracle requires explicit review before judging." : "Test case not found." });
