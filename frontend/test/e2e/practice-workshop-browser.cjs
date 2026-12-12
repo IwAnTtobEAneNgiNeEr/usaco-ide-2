@@ -27,7 +27,7 @@ runtime.runScenario = async ({project,scenarioId,runId}) => {
 };
 const ai = require("../../../backend/src/ai");
 ai.chat = async ({messages} = {}) => JSON.stringify({analysis:{summary:"Lời giải hiện tại đã tìm được đường trên bản đồ.",concepts:["bfs"],constraints:["Chưa đi chéo"],evidenceRefs:[]},
-  pathways:[{id:"maze-navigator",title:JSON.stringify(messages || []).includes("lối đi mới") ? "Điều hướng kho cập nhật" : "Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
+  pathways:[{id:"maze-navigator",title:(messages || []).find((item) => item.role === "user")?.content?.includes("lối đi mới") ? "Điều hướng kho cập nhật" : "Điều hướng kho linh hoạt",purpose:"Xây bộ điều hướng giúp nhân viên kho tìm đường tới vị trí cần lấy hàng.",
     context:"Nhân viên kho cần đổi tuyến ngay khi lối đi trong kho thay đổi.",application:"Thuật toán duyệt bản đồ để chọn tuyến ngắn tới điểm cần đến.",
     target:"cpp",seedId:"grid-pathfinder",deliverables:[],verification:"Compiler kiểm tra hành vi.",tasks:[],contractCriteria:[]}]});
 const store = require("../../../backend/src/problemStore");
@@ -86,7 +86,8 @@ const {buildApp} = require("../../../backend/server");
     await page.setViewport({width:1600,height:940,deviceScaleFactor:1});
     const analysis = page.waitForResponse((response) => response.url().endsWith('/api/xuong/analyze') && response.request().method() === 'POST');
     await page.click('[data-xg-reanalyze]');
-    assert.equal((await analysis).status(),200);
+    const analysisResponse = await analysis;
+    assert.equal(analysisResponse.status(),200,await analysisResponse.text());
     await page.waitForSelector('input[name="xg-pathway"]',{visible:true});
     await page.click('input[name="xg-pathway"]');
     const selected = page.waitForResponse((response) => response.url().endsWith('/select') && response.request().method() === 'POST');
