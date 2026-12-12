@@ -287,7 +287,7 @@ test("only current-registry behavioral failures enable a later pass", async (t) 
     _observable:null, _recipe:null, registryVersion:registry.REGISTRY_VERSION,
   });
   const session = await store.createAnalysisSession(
-    {input:"Synthetic behavioral gate",code:"// behavioral gate"}, {provider:provider()});
+    {input:"Synthetic behavioral gate",code:"// behavioral gate"}, {provider:provider("Kiểm tra hành vi")});
   let {project} = await store.selectPathway(session.id,session.pathways[0].id);
   const scenarioId = session.pathways[0].scenarioId;
   const compileError = await store.runProjectScenario(project.id,{scenarioId});
