@@ -101,8 +101,13 @@ const {buildApp} = require("../../../backend/server");
     await shot("05-reference");
     await page.click('[data-xg-cta]');
     await page.waitForSelector('#aw-run',{visible:true});
-    await page.waitForSelector('.cm-content[contenteditable="true"]',{visible:true});
     await shot("06-workshop");
+    try { await page.waitForSelector('.cm-content[contenteditable="true"]',{visible:true,timeout:10000}); }
+    catch (error) {
+      console.error("Editor state:",await page.$eval('#aw-editor-stack', (el) => el.innerText));
+      await shot("06-editor-error");
+      throw error;
+    }
     const run = () => page.waitForResponse((response) => response.url().endsWith('/run') && response.request().method() === 'POST');
     let response = run(); await page.click('#aw-run'); assert.equal((await response).status(),200);
     await page.click('[data-xg-tab="checks"]');
