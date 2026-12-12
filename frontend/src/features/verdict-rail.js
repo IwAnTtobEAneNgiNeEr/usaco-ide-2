@@ -44,7 +44,11 @@ export function failingInput(app, kind) {
   return test && typeof test.input === "string" && test.input.trim() ? test.input : null;
 }
 
-export function chipsFor(app, { kind, verdict }) {
+export function currentJudgeAccepted(truth) {
+  return truth?.derivedStatus === "verified" && truth.currentVerdict === "AC";
+}
+
+export function chipsFor(app, { kind, verdict, historical }) {
   const chips = [];
   const v = String(verdict || "").toUpperCase();
 
@@ -58,8 +62,13 @@ export function chipsFor(app, { kind, verdict }) {
     if (visible(byId("btn-defense"))) chips.push({ g: "✎", label: "Giải thích lời giải", run: () => byId("btn-defense").click() });
     // Cây cầu Luyện tập → Xưởng (README §8.1): từ lời giải AC này, AI đề xuất
     // các hướng phát triển thành project thật.
-    if (app.openXuongPathways && app.state.currentId) {
-      chips.push({ g: "⚒", label: "Phát triển lời giải", hint: "biến AC thành project", run: () => app.openXuongPathways(app.state.currentId) });
+    const eligible = () => !app.state.dirty && (historical
+      ? currentJudgeAccepted(app.state.meta?.truth)
+      : app.state.lastJudge?.completion?.verified === true && currentJudgeAccepted(app.state.lastJudge?.truth));
+    if (app.openXuongPathways && app.state.currentId && eligible()) {
+      chips.push({ g: "⚒", label: "Phát triển lời giải", hint: "biến AC thành project", run: () => {
+        if (eligible()) app.openXuongPathways(app.state.currentId);
+      } });
     }
     if (byId("btn-random")) chips.push({ g: "»", label: "Bài tiếp theo", run: () => byId("btn-random").click() });
     return chips;

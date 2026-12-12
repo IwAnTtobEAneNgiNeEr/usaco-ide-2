@@ -9,24 +9,28 @@ const { inputContext } = require("../src/applicationProjectStore");
 test("problem origin requires a current verified full Judge attempt", async (t) => {
   const originals = {
     problemExists: problemStore.problemExists,
-    readMeta: problemStore.readMeta,
     getFile: problemStore.getFile,
+    capture: judgeState.capture,
     contract: judgeState.contract,
   };
   t.after(() => {
     Object.assign(problemStore, {
       problemExists: originals.problemExists,
-      readMeta: originals.readMeta,
       getFile: originals.getFile,
     });
+    judgeState.capture = originals.capture;
     judgeState.contract = originals.contract;
   });
   problemStore.problemExists = async () => true;
-  problemStore.readMeta = async () => ({ title: "Synthetic", lastVerdict: "AC" });
-  problemStore.getFile = async (_, name) => name === "code" ? "int main() {}" : "Statement";
+  problemStore.getFile = async () => "Statement";
+  const captured = { meta: { title: "Synthetic", lastVerdict: "AC" }, code: "int main() {}" };
+  judgeState.capture = async () => captured;
 
   for (const derivedStatus of ["stale", "historically-accepted", "unverified", "needs-work"]) {
-    judgeState.contract = async () => ({ derivedStatus, currentVerdict: null });
+    judgeState.contract = async (_, options) => {
+      assert.equal(options.context, captured);
+      return { derivedStatus, currentVerdict: null };
+    };
     await assert.rejects(inputContext({ problemId: "synthetic" }), { status: 409 });
   }
   judgeState.contract = async () => ({ derivedStatus: "verified", currentVerdict: "AC",
@@ -34,6 +38,7 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
   const result = await inputContext({ problemId: "synthetic" });
   assert.equal(result.origin.problemId, "synthetic");
   assert.equal(result.code, "int main() {}");
+  await assert.rejects(inputContext({ problemId: "synthetic", code: "changed" }), { status: 409 });
 });
 
 test("direct input does not require a Judge attempt", async () => {

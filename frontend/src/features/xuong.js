@@ -15,6 +15,7 @@
 
 import { api } from "../api.js";
 import { escapeHtml } from "../md.js";
+import { currentJudgeAccepted } from "./verdict-rail.js?v=2.2";
 import {
   normalizeSession, normalizeProject, normalizeReference, normalizeRun,
   normalizeObservable, normalizeRecipe, normalizeReplay, normalizeEvidenceList,
@@ -363,7 +364,8 @@ export function initXuong(app) {
   // ---- S4 -----------------------------------------------------------------
 
   function solvedProblems() {
-    return (app.state.problems || []).filter((p) => p.lastVerdict === "AC" || p.status === "solved");
+    return (app.state.problems || []).filter((p) =>
+      currentJudgeAccepted(p.truth) && !(p.id === app.state.currentId && app.state.dirty));
   }
 
   async function openPathways(problemId) {

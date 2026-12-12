@@ -19,7 +19,7 @@
 
 import { api } from "../api.js";
 import { escapeHtml } from "../md.js";
-import { chipsFor } from "./verdict-rail.js?v=2.2";
+import { chipsFor, currentJudgeAccepted } from "./verdict-rail.js?v=2.2";
 import { tierOf, tierMeter, derivePositives, fmtDuration } from "./game-review.js?v=3.1";
 import { friendlyReasons } from "./arena.js?v=1.5"; // pure helper — safe across module instances
 
@@ -1009,14 +1009,9 @@ export function initMoment(app) {
     });
   }
 
-  // Opening a saved problem does not emit a fresh `verdict` event. Restore the
-  // Xưởng bridge for a historical AC so the learner does not need to rejudge
-  // an already-solved problem just to get the action chip back.
   function renderHistoricalActions() {
     const meta = app.state.meta || {};
-    const hasAc = String(meta.lastVerdict || "").toUpperCase() === "AC"
-      || (Array.isArray(meta.history) && meta.history.some((item) => String(item && item.verdict || "").toUpperCase() === "AC"));
-    if (!app.state.currentId || !hasAc) return;
+    if (!app.state.currentId || app.state.dirty || !currentJudgeAccepted(meta.truth)) return;
     const payload = { kind: "judge", verdict: "AC", historical: true };
     const chips = renderChips(app, payload);
     if (!chips) return;
