@@ -210,6 +210,40 @@ test("MazeNavigator is red before green, maps anchor to source, replays determin
   });
 });
 
+test("Checks and Evolve reject stale source and previous-stage runs", async (t) => {
+  const store = require("../src/applicationProjectStore");
+  const runtime = require("../src/xuongRuntime");
+  const previousRun = runtime.runScenario;
+  t.after(() => { runtime.runScenario = previousRun; });
+  let passed = false;
+  runtime.runScenario = async ({ project, scenarioId, runId }) => ({
+    type: "scenario-run", id: runId, projectId: project.id, scenarioId,
+    sourceRevision: runtime.sourceRevision(project.files), status: "completed",
+    durationMs: 1, eventCount: 0, diagnostics: [], _passed: passed,
+    _actual: passed ? 1 : 0, _expected: 1, _observable: null, _recipe: null,
+  });
+  const session = await store.createAnalysisSession(
+    { input: "Synthetic revision guard", code: "// revision guard" }, { provider: provider() });
+  let { project } = await store.selectPathway(session.id, session.pathways[0].id);
+  const scenarioId = session.pathways[0].scenarioId;
+  const failedRun = await store.runProjectScenario(project.id, { scenarioId });
+  await store.checkProjectRun(project.id, failedRun.run.id);
+  let editable = project.files.find((file) => file.editable);
+  project = await store.saveProjectFile(project.id, editable.path, editable.source + "\n// first edit", editable.contentHash);
+  passed = true;
+  const passedRun = await store.runProjectScenario(project.id, { scenarioId });
+  const checked = await store.checkProjectRun(project.id, passedRun.run.id);
+  assert.equal(checked.project.requirements[0].state, "met");
+  editable = checked.project.files.find((file) => file.editable);
+  project = await store.saveProjectFile(project.id, editable.path, editable.source + "\n// later edit", editable.contentHash);
+  await assert.rejects(store.checkProjectRun(project.id, passedRun.run.id), { status: 409, code: "STALE_RUN" });
+  await assert.rejects(store.evolveProject(project.id, {}), { status: 409 });
+  const currentRun = await store.runProjectScenario(project.id, { scenarioId });
+  await store.checkProjectRun(project.id, currentRun.run.id);
+  await store.evolveProject(project.id, {});
+  await assert.rejects(store.checkProjectRun(project.id, currentRun.run.id), { status: 409, code: "STALE_RUN" });
+});
+
 test("compiler failure has diagnostics but never invents preview, and stale source is rejected", async () => {
   const store = require("../src/applicationProjectStore");
   const session = await store.createAnalysisSession({ input: "Bản đồ", code: "// AC BFS" }, { provider: provider("Điều phối") });

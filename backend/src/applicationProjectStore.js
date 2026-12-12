@@ -58,7 +58,9 @@ function publicProject(project, { includeSource = true } = {}) {
   const mappings = runtime.sourceMappings(project);
   const requirements = project._v2Requirements || [{ id: "trusted-change", state: "candidate", failureEvidenceIds: [], passEvidenceIds: [] }];
   const requirement = requirements[activeStage] || requirements.at(-1);
-  const requirementState = requirement.state || "candidate";
+  const revision = runtime.sourceRevision(project.files);
+  const requirementState = requirement.state === "met" && requirement.verifiedSourceRevision !== revision
+    ? "candidate" : requirement.state || "candidate";
   const status = requirementState === "met" ? "ready" : requirementState === "failing" ? "needs-attention" : "building";
   const fileDisplay = (file) => ({
     label: file.path,
@@ -91,7 +93,7 @@ function publicProject(project, { includeSource = true } = {}) {
     id: project.id,
     display: { label: arc.productTitle || project.title, description: arc.display.description },
     status,
-    sourceRevision: runtime.sourceRevision(project.files),
+    sourceRevision: revision,
     brief: {
       context: project.pathway && project.pathway.context || "Một nhóm cần hệ thống phản ứng đúng khi tình huống thay đổi.",
       application: project.pathway && project.pathway.application || arc.capability.summary,
@@ -110,12 +112,13 @@ function publicProject(project, { includeSource = true } = {}) {
     growth: [{ id: "baseline", display: { label: "Năng lực hiện có" }, state: "present" }].concat(Array.from({ length: activeStage + 1 }, (_, index) => {
       const stageArc = scenarioRegistry.getArc(project._seedId, index);
       const stageRequirement = requirements[index];
-      return { id: stageRequirement.id, display: { label: stageArc.transformation.newCapability }, state: stageRequirement.state === "met" ? "present" : "current" };
+      const state = index === activeStage ? requirementState : stageRequirement.state;
+      return { id: stageRequirement.id, display: { label: stageArc.transformation.newCapability }, state: state === "met" ? "present" : "current" };
     })).concat([{ id: "next", display: { label: "Mở rộng tình huống tiếp theo" }, state: "next" }]),
     requirements: Array.from({ length: activeStage + 1 }, (_, index) => {
       const stageArc = scenarioRegistry.getArc(project._seedId, index);
       const stageRequirement = requirements[index];
-      return { id: stageRequirement.id, display: { label: stageArc.transformation.requirement }, state: stageRequirement.state, verifierIds: stageRequirement.verifierIds || [], failureEvidenceIds: stageRequirement.failureEvidenceIds || [], passEvidenceIds: stageRequirement.passEvidenceIds || [] };
+      return { id: stageRequirement.id, display: { label: stageArc.transformation.requirement }, state: index === activeStage ? requirementState : stageRequirement.state, verifierIds: stageRequirement.verifierIds || [], failureEvidenceIds: stageRequirement.failureEvidenceIds || [], passEvidenceIds: stageRequirement.passEvidenceIds || [] };
     }),
     nextAction: requirementState === "met" ? { label: "Mở rộng tình huống", reason: "Yêu cầu mới đã có fail trước đó và evidence pass ở source revision mới." } : requirementState === "failing" ? { label: "Sửa theo điểm neo", reason: arc.transformation.breakingEvent } : { label: "Chạy scenario", reason: "Quan sát breaking event trước khi mở Checks." },
   };
@@ -481,11 +484,15 @@ async function checkProjectRun(projectId, requestedRunId) {
     const run = requestedRunId ? (project.runs || []).find((item) => item.id === requestedRunId) : (project.runs || [])[0];
     if (!run) throw Object.assign(fail("Hãy chạy scenario trước khi mở Checks.", 422), { code: "RUN_FAILED" });
     if (run.projectId !== project.id) throw Object.assign(fail("Lần chạy không thuộc project này.", 404), { code: "SCENARIO_NOT_FOUND" });
+    const stageIndex = scenarioRegistry.findStageIndex(project._seedId, run.scenarioId);
+    if (stageIndex < 0 || stageIndex !== (Number(project._stageIndex) || 0) ||
+        run.sourceRevision !== runtime.sourceRevision(project.files)) {
+      throw Object.assign(fail("Lần chạy không còn khớp source hoặc stage hiện tại; hãy chạy lại scenario.", 409), { code: "STALE_RUN" });
+    }
     const raw = runtime.checkRun(project, run);
     const at = now();
     const evidence = raw.map((item) => ({ id: createId("evidence"), at, kind: item.kind, outcome: item.outcome, durationMs: item.durationMs, detail: item.detail, requirementId: item.requirementId }));
     const passed = evidence.every((item) => item.outcome === "pass");
-    const stageIndex = scenarioRegistry.findStageIndex(project._seedId, run.scenarioId);
     const req = (project._v2Requirements || [])[stageIndex];
     if (!req) throw fail("Project thiếu trusted requirement.", 500);
     if (passed) {
@@ -494,6 +501,7 @@ async function checkProjectRun(projectId, requestedRunId) {
         req.state = "candidate";
       } else {
         req.state = "met";
+        req.verifiedSourceRevision = run.sourceRevision;
         req.passEvidenceIds = [...new Set([...(req.passEvidenceIds || []), ...evidence.map((item) => item.id)])];
       }
     } else {
@@ -591,7 +599,8 @@ async function evolveProject(projectId, request, { provider } = {}) {
     const project = await readProjectDocument(projectId);
     const activeStage = Math.max(0, Number(project._stageIndex) || 0);
     const trustedRequirement = (project._v2Requirements || [])[activeStage];
-    if (!trustedRequirement || trustedRequirement.state !== "met") {
+    if (!trustedRequirement || trustedRequirement.state !== "met" ||
+        trustedRequirement.verifiedSourceRevision !== runtime.sourceRevision(project.files)) {
       throw fail("Checks phải có evidence pass sau một lần fail trước khi mở rộng scenario.", 409);
     }
     const nextStage = activeStage + 1;
