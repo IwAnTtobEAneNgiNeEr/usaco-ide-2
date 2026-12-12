@@ -23,7 +23,8 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
   });
   problemStore.problemExists = async () => true;
   problemStore.getFile = async () => "Statement";
-  const captured = { meta: { title: "Synthetic", lastVerdict: "AC" }, code: "int main() {}" };
+  const captured = { meta: { title: "Synthetic", lastVerdict: "AC" }, code: "int main() {}",
+    judgeFingerprint: "synthetic-fingerprint" };
   judgeState.capture = async () => captured;
 
   for (const derivedStatus of ["stale", "historically-accepted", "unverified", "needs-work"]) {
@@ -34,7 +35,8 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
     await assert.rejects(inputContext({ problemId: "synthetic" }), { status: 409 });
   }
   judgeState.contract = async () => ({ derivedStatus: "verified", currentVerdict: "AC",
-    currentAttempt: { id: "synthetic-attempt" }, judgeFingerprint: "synthetic-fingerprint" });
+    currentAttempt: { id: "synthetic-attempt" }, judgeFingerprint: "synthetic-fingerprint",
+    evidence: { runId: "synthetic-attempt", judgeFingerprint: "synthetic-fingerprint", href: "/synthetic" } });
   const result = await inputContext({ problemId: "synthetic" });
   assert.equal(result.origin.problemId, "synthetic");
   assert.equal(result.code, "int main() {}");

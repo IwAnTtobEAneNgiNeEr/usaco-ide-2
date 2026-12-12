@@ -4,6 +4,35 @@ const fp = require("../src/judgeFingerprint"), oracle = require("../src/oracleTr
 const store = require("../src/problemStore"), settings = require("../src/settingsStore"), state = require("../src/judgeState"), runCpp = require("../src/runCpp");
 const {LIMITS} = require("../src/config");
 const fileStore = require("../src/fileStore");
+test("only complete immutable full-suite AC evidence can establish current acceptance", () => {
+  const inputs = fp.buildInputs({ code:"int main(){}", tests:[{id:"01",input:"1",expected:"1",oracle:{state:"trusted"}}],
+    settings:fp.effectiveSettings({}), compiler:{digest:"synthetic"}, engine:{runner:"synthetic"} });
+  const context = {code:inputs.source.code, judgeFingerprint:fp.fingerprint(inputs)};
+  const doc = {version:2,model:"JudgeAttempt.v1",run:{type:"judge",verdict:"AC"},
+    scope:"full",cancelled:false,compile:{ok:true},inputSnapshot:inputs,
+    codeSnapshot:{code:context.code,hash:fp.hash(context.code)},judgeFingerprint:context.judgeFingerprint,
+    results:[{testId:"01",status:"AC"}],
+    testEvidence:[{...inputs.tests[0],execution:{testId:"01",status:"AC"}}]};
+  assert.equal(evidence.isCurrentAcceptedAttempt(doc,context),true);
+  const projection = require("../src/verifiedArtifact").buildContract({
+    history:[{type:"judge",verdict:"AC",judgeFingerprint:context.judgeFingerprint}],
+    currentFingerprint:context.judgeFingerprint, fingerprintVerifiable:true, acceptanceValid:false,
+  });
+  assert.equal(projection.derivedStatus,"stale");
+  assert.equal(projection.currentVerdict,null);
+  assert.equal(projection.fingerprintVerifiable,true);
+  for (const edit of [
+    x=>{x.scope="single"}, x=>{x.cancelled=true}, x=>{x.compile.ok=false},
+    x=>{x.results=[]}, x=>{x.results[0].status="WA"}, x=>{x.results[0].testId="other"},
+    x=>{x.testEvidence=[]}, x=>{x.testEvidence[0].execution=null}, x=>{x.testEvidence[0].expected="tampered"},
+    x=>{x.inputSnapshot.tests[0].oracle.state="candidate"}, x=>{x.inputSnapshot.tests[0].expected="tampered"},
+    x=>{x.codeSnapshot.code="changed"}, x=>{x.judgeFingerprint="stale"}, x=>{x.version=1},
+  ]) {
+    const changed = structuredClone(doc);
+    edit(changed);
+    assert.equal(evidence.isCurrentAcceptedAttempt(changed,context),false);
+  }
+});
 async function problem(fn) {
   const p=await store.createProblem({title:"zz-truth-contract",code:"int main(){}",tests:[{input:"2 3\n",expected:"5\n"}]});
   try {return await fn(p.id)} finally {await store.deleteProblem(p.id)}

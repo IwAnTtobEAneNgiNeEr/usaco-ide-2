@@ -59,7 +59,8 @@ function publicProject(project, { includeSource = true } = {}) {
   const requirements = project._v2Requirements || [{ id: "trusted-change", state: "candidate", failureEvidenceIds: [], passEvidenceIds: [] }];
   const requirement = requirements[activeStage] || requirements.at(-1);
   const revision = runtime.sourceRevision(project.files);
-  const requirementState = requirement.state === "met" && requirement.verifiedSourceRevision !== revision
+  const requirementState = requirement.state === "met" &&
+    (requirement.verifiedSourceRevision !== revision || requirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION)
     ? "candidate" : requirement.state || "candidate";
   const status = requirementState === "met" ? "ready" : requirementState === "failing" ? "needs-attention" : "building";
   const fileDisplay = (file) => ({
@@ -91,6 +92,7 @@ function publicProject(project, { includeSource = true } = {}) {
   };
   return {
     id: project.id,
+    origin: project.origin || { type: "direct-input" },
     display: { label: arc.productTitle || project.title, description: arc.display.description },
     status,
     sourceRevision: revision,
@@ -168,7 +170,9 @@ async function inputContext(body = {}) {
       problemStore.getFile(body.problemId, "statement"),
     ]);
     const truth = await judgeState.contract(body.problemId, { context });
-    if (truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC") {
+    if (truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC" ||
+        !truth.currentAttempt?.id || truth.evidence?.runId !== truth.currentAttempt.id ||
+        truth.evidence?.judgeFingerprint !== context.judgeFingerprint) {
       throw fail("Phát triển lời giải chỉ mở sau một Judge AC hiện hành.", 409);
     }
     if (typeof body.code === "string" && body.code !== "" && body.code !== context.code) {
@@ -177,8 +181,9 @@ async function inputContext(body = {}) {
     statement = statement || savedStatement;
     code = context.code;
     inputSummary = context.meta.title || "";
-    evidenceRefs.push(`problem:${body.problemId}:verdict:AC`);
-    origin = { type: "problem", problemId: body.problemId, title: context.meta.title };
+    evidenceRefs.push(truth.evidence.href);
+    origin = { type: "problem", problemId: body.problemId, title: context.meta.title,
+      attemptId: truth.currentAttempt.id, judgeFingerprint: context.judgeFingerprint };
   }
   if (!statement.trim() && !code.trim()) throw fail("Provide a problem, input or code to analyze.");
   return {
@@ -350,6 +355,13 @@ async function selectPathway(sessionId, pathwayId) {
       const existing = await readProjectDocument(session.projectId);
       return { project: publicProject(existing), reference: runtime.referenceStoryboard(existing) };
     }
+    if (session.origin?.type === "problem") {
+      const current = await inputContext({ problemId: session.origin.problemId });
+      if (current.origin.attemptId !== session.origin.attemptId ||
+          current.origin.judgeFingerprint !== session.origin.judgeFingerprint) {
+        throw Object.assign(fail("Judge evidence đã thay đổi; hãy phân tích lại lời giải hiện tại.", 409), { code: "STALE_ORIGIN" });
+      }
+    }
     const pathway = session.pathways.find((item) => item.id === pathwayId);
     if (!pathway) throw fail("Pathway does not exist in this analysis session.", 404);
     if (pathway.target !== "cpp") {
@@ -363,6 +375,7 @@ async function selectPathway(sessionId, pathwayId) {
     const project = {
       id: createId("project"),
       title: pathway.title,
+      origin: session.origin,
       status: "work",
       pathway: {
         id: pathway.id,
@@ -460,7 +473,8 @@ async function runProjectScenario(projectId, request = {}) {
     const controlState = request.controlState && typeof request.controlState === "object" && !Array.isArray(request.controlState) ? request.controlState : {};
     const revision = runtime.sourceRevision(project.files);
     const cacheKey = JSON.stringify({ scenarioId, controlState });
-    let run = (project.runs || []).find((item) => item.sourceRevision === revision && item._cacheKey === cacheKey);
+    let run = (project.runs || []).find((item) => item.sourceRevision === revision &&
+      item.registryVersion === scenarioRegistry.REGISTRY_VERSION && item._cacheKey === cacheKey);
     if (!run) {
       run = await runtime.runScenario({ project, scenarioId, controlState, settings: await settingsStore.getSettings(), runId: createId("run") });
       run._cacheKey = cacheKey;
@@ -486,7 +500,8 @@ async function checkProjectRun(projectId, requestedRunId) {
     if (run.projectId !== project.id) throw Object.assign(fail("Lần chạy không thuộc project này.", 404), { code: "SCENARIO_NOT_FOUND" });
     const stageIndex = scenarioRegistry.findStageIndex(project._seedId, run.scenarioId);
     if (stageIndex < 0 || stageIndex !== (Number(project._stageIndex) || 0) ||
-        run.sourceRevision !== runtime.sourceRevision(project.files)) {
+        run.sourceRevision !== runtime.sourceRevision(project.files) ||
+        run.registryVersion !== scenarioRegistry.REGISTRY_VERSION) {
       throw Object.assign(fail("Lần chạy không còn khớp source hoặc stage hiện tại; hãy chạy lại scenario.", 409), { code: "STALE_RUN" });
     }
     const raw = runtime.checkRun(project, run);
@@ -502,6 +517,7 @@ async function checkProjectRun(projectId, requestedRunId) {
       } else {
         req.state = "met";
         req.verifiedSourceRevision = run.sourceRevision;
+        req.verifiedRegistryVersion = run.registryVersion;
         req.passEvidenceIds = [...new Set([...(req.passEvidenceIds || []), ...evidence.map((item) => item.id)])];
       }
     } else {
@@ -600,7 +616,8 @@ async function evolveProject(projectId, request, { provider } = {}) {
     const activeStage = Math.max(0, Number(project._stageIndex) || 0);
     const trustedRequirement = (project._v2Requirements || [])[activeStage];
     if (!trustedRequirement || trustedRequirement.state !== "met" ||
-        trustedRequirement.verifiedSourceRevision !== runtime.sourceRevision(project.files)) {
+        trustedRequirement.verifiedSourceRevision !== runtime.sourceRevision(project.files) ||
+        trustedRequirement.verifiedRegistryVersion !== scenarioRegistry.REGISTRY_VERSION) {
       throw fail("Checks phải có evidence pass sau một lần fail trước khi mở rộng scenario.", 409);
     }
     const nextStage = activeStage + 1;

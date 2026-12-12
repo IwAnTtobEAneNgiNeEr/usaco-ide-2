@@ -226,6 +226,12 @@ test("no rendered view-model text exposes ids, paths, hashes or symbols", () => 
   }
 });
 
+test("project normalization retains its accepted attempt origin", () => {
+  const origin = {type:"problem",problemId:"synthetic",attemptId:"run-synthetic",judgeFingerprint:"synthetic"};
+  assert.deepEqual(normalizeProject({...F.mazeUserFail.project,origin}).origin, origin);
+  assert.deepEqual(normalizeProject(F.mazeUserFail.project).origin, {type:"direct-input"});
+});
+
 test("project keeps the beginner bridge from main() to the one editable component", () => {
   const project = normalizeProject({
     ...F.mazeUserFail.project,

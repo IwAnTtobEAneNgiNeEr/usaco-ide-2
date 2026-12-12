@@ -200,6 +200,7 @@ export function normalizeProject(raw) {
   const learningBridge = raw.learningBridge && typeof raw.learningBridge === "object" ? raw.learningBridge : {};
   return {
     id: text(raw.id, 120),
+    origin: raw.origin && typeof raw.origin === "object" ? raw.origin : { type: "direct-input" },
     display: normalizeDisplay(raw.display),
     status: ["building", "ready", "needs-attention", "evolving"].includes(raw.status) ? raw.status : "building",
     sourceRevision: text(raw.sourceRevision, 200),

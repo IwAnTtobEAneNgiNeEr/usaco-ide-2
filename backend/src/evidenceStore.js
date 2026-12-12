@@ -64,6 +64,26 @@ function toReference(doc) {
   };
 }
 
+function isCurrentAcceptedAttempt(doc, context) {
+  const inputs = doc?.inputSnapshot;
+  const tests = inputs?.tests;
+  const results = doc?.results;
+  return doc?.version === 2 && doc.model === "JudgeAttempt.v1" &&
+    doc.run?.type === "judge" && doc.run.verdict === "AC" && doc.scope === "full" &&
+    doc.cancelled === false && doc.compile?.ok === true &&
+    inputs?.scope === "full" && Array.isArray(tests) && tests.length > 0 &&
+    tests.every(test => test.oracle?.state === "trusted") &&
+    Array.isArray(results) && results.length === tests.length &&
+    tests.every((test, index) => results[index]?.testId === test.id && results[index].status === "AC") &&
+    Array.isArray(doc.testEvidence) && doc.testEvidence.length === tests.length &&
+    tests.every((test, index) => doc.testEvidence[index]?.id === test.id &&
+      doc.testEvidence[index].input === test.input && doc.testEvidence[index].expected === test.expected &&
+      doc.testEvidence[index].execution?.testId === test.id && doc.testEvidence[index].execution?.status === "AC") &&
+    doc.codeSnapshot?.code === context.code && doc.codeSnapshot.hash === sha256(context.code) &&
+    inputs.source?.code === context.code && inputs.source.sha256 === sha256(context.code) &&
+    doc.judgeFingerprint === context.judgeFingerprint && fingerprint(inputs) === context.judgeFingerprint;
+}
+
 async function saveRunEvidence(problemId, { record, code, result, fallbackTest, inputSnapshot, judgeFingerprint, scope, cancelled = false } = {}) {
   if (!record || !record.id) throw new Error("Run history record phải có id trước khi lưu evidence.");
   assertEvidenceId(record.id);
@@ -157,6 +177,7 @@ module.exports = {
   EVIDENCE_ID_RE,
   createRunId,
   toReference,
+  isCurrentAcceptedAttempt,
   saveRunEvidence,
   readEvidence,
   referenceForHistoryEntry,

@@ -28,7 +28,10 @@ async function contract(id, { intent = "competitive", context } = {}) {
   const judges = history.filter(h => model.isJudgeEntry(h) && !h.cancelled && h.scope !== "single");
   const ordered = model.judgeHistory(judges);
   const latest = ordered.find(h => h.judgeFingerprint === current.judgeFingerprint) || ordered[0] || null;
-  const ref = latest?.id ? await evidence.referenceForHistoryEntry(id, latest) : null;
-  return model.buildContract({ meta: current.meta, history: judges, detailedHistory: history, currentFingerprint: current.judgeFingerprint, fingerprintVerifiable: !current.inputs.compiler.unverifiable, evidence: ref, intent, candidateCount: current.candidateCount });
+  const doc = latest?.id ? await evidence.readEvidence(id, latest.id) : null;
+  const acceptedEvidence = latest?.verdict !== "AC" || latest.judgeFingerprint !== current.judgeFingerprint ||
+    evidence.isCurrentAcceptedAttempt(doc, current);
+  const ref = evidence.toReference(doc);
+  return model.buildContract({ meta: current.meta, history: judges, detailedHistory: history, currentFingerprint: current.judgeFingerprint, fingerprintVerifiable: !current.inputs.compiler.unverifiable, acceptanceValid: acceptedEvidence, evidence: ref, intent, candidateCount: current.candidateCount });
 }
 module.exports = { capture, contract };

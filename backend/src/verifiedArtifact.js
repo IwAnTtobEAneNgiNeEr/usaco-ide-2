@@ -144,9 +144,10 @@ function nextAction({ operation = "summary", verdict, derivedStatus, intent = "c
   return { id: "open-work", state: "work", label: "Mở Work", reason: "Artifact chưa có full Judge AC cho code hiện tại." };
 }
 
-function buildContract({ meta = {}, history, detailedHistory, currentFingerprint, fingerprintVerifiable = true, evidence = null, intent = "competitive", candidateCount = 0 } = {}) {
+function buildContract({ meta = {}, history, detailedHistory, currentFingerprint, fingerprintVerifiable = true, acceptanceValid = true, evidence = null, intent = "competitive", candidateCount = 0 } = {}) {
   const effectiveHistory = Array.isArray(history) ? history : Array.isArray(meta.history) ? meta.history : [];
-  const derivedStatus = deriveStatus({ history: effectiveHistory, detailedHistory, currentFingerprint, fingerprintVerifiable });
+  let derivedStatus = deriveStatus({ history: effectiveHistory, detailedHistory, currentFingerprint, fingerprintVerifiable });
+  if (derivedStatus === "verified" && !acceptanceValid) derivedStatus = "stale";
   const ordered = judgeHistory(effectiveHistory);
   const matching = ordered.find(entry => currentFingerprint && entry.judgeFingerprint === currentFingerprint);
   const latestJudge = matching || ordered[0] || null;
@@ -163,7 +164,7 @@ function buildContract({ meta = {}, history, detailedHistory, currentFingerprint
     derivedStatus,
     judgeFingerprint: currentFingerprint || null,
     fingerprintVerifiable,
-    currentVerdict: matching && fingerprintVerifiable ? matching.verdict : null,
+    currentVerdict: matching && fingerprintVerifiable && (matching.verdict !== "AC" || acceptanceValid) ? matching.verdict : null,
     currentAttempt: matching ? { id: matching.id, at: matching.at, verdict: matching.verdict, judgeFingerprint: matching.judgeFingerprint } : null,
     candidateCount,
     evidence,

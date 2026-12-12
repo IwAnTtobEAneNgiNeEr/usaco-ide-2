@@ -221,6 +221,7 @@ test("Checks and Evolve reject stale source and previous-stage runs", async (t) 
     sourceRevision: runtime.sourceRevision(project.files), status: "completed",
     durationMs: 1, eventCount: 0, diagnostics: [], _passed: passed,
     _actual: passed ? 1 : 0, _expected: 1, _observable: null, _recipe: null,
+    registryVersion: require("../src/xuongScenarioRegistry").REGISTRY_VERSION,
   });
   const session = await store.createAnalysisSession(
     { input: "Synthetic revision guard", code: "// revision guard" }, { provider: provider() });
@@ -234,6 +235,22 @@ test("Checks and Evolve reject stale source and previous-stage runs", async (t) 
   const passedRun = await store.runProjectScenario(project.id, { scenarioId });
   const checked = await store.checkProjectRun(project.id, passedRun.run.id);
   assert.equal(checked.project.requirements[0].state, "met");
+  const manifestPath = path.join(config.APPLICATION_PROJECTS_DIR, project.id, "project.json");
+  const legacy = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const oldEvidence = legacy._v2Requirements[0].passEvidenceIds.slice();
+  delete legacy._v2Requirements[0].verifiedSourceRevision;
+  fs.writeFileSync(manifestPath, JSON.stringify(legacy));
+  const legacyProject = await store.readProject(project.id);
+  assert.equal(legacyProject.requirements[0].state, "candidate");
+  assert.deepEqual(legacyProject.requirements[0].passEvidenceIds, oldEvidence);
+  await assert.rejects(store.evolveProject(project.id, {}), { status:409 });
+  await store.checkProjectRun(project.id, passedRun.run.id);
+  const outdated = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  outdated._v2Requirements[0].verifiedRegistryVersion = "old-registry";
+  fs.writeFileSync(manifestPath, JSON.stringify(outdated));
+  assert.equal((await store.readProject(project.id)).requirements[0].state, "candidate");
+  await assert.rejects(store.evolveProject(project.id, {}), { status:409 });
+  await store.checkProjectRun(project.id, passedRun.run.id);
   editable = checked.project.files.find((file) => file.editable);
   project = await store.saveProjectFile(project.id, editable.path, editable.source + "\n// later edit", editable.contentHash);
   await assert.rejects(store.checkProjectRun(project.id, passedRun.run.id), { status: 409, code: "STALE_RUN" });

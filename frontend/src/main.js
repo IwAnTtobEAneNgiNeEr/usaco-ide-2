@@ -330,7 +330,6 @@ app.loadProblem = async (id) => {
     app.state.openTests = new Set();
     app.state.testResults = {};
     app.state.lastJudge = null; // stale verdicts belong to the previous problem
-    app.bus && app.bus.emit("problem:opened", { id });
 
     app.el.editorEmpty.classList.add("hidden");
     app.el.editorShell.classList.remove("hidden");
@@ -342,6 +341,7 @@ app.loadProblem = async (id) => {
     setLayoutMode(app, getSavedLayoutMode());
     renderMeta(app);
     setEditorFiles(app, { code, input, expected, notes, statement });
+    app.bus && app.bus.emit("problem:opened", { id });
     app.setStatementVariants?.({
       statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage, statementRevision: problem.statementRevision
     });
