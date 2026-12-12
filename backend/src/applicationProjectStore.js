@@ -168,7 +168,7 @@ async function inputContext(body = {}) {
     if (truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC") {
       throw fail("Phát triển lời giải chỉ mở sau một Judge AC hiện hành.", 409);
     }
-    if (typeof body.code === "string" && body.code !== context.code) {
+    if (typeof body.code === "string" && body.code !== "" && body.code !== context.code) {
       throw fail("Code đã thay đổi; hãy lưu và Judge lại trước khi mở Xưởng.", 409);
     }
     statement = statement || savedStatement;
