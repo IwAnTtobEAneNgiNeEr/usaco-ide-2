@@ -49,6 +49,10 @@ function analysisCacheKey(input, prompt, seedCatalog) {
     schemaVersion: ANALYSIS_CACHE_SCHEMA_VERSION,
     problem: origin,
     code: digest(input && input.code || ""),
+    statement: digest(input && input.statement || ""),
+    inputSummary: digest(input && input.inputSummary || ""),
+    target: input && input.target || "cpp",
+    evidenceRefs: input && input.evidenceRefs || [],
     prompt: digest(prompt),
     catalog: catalogVersion(seedCatalog),
   }));

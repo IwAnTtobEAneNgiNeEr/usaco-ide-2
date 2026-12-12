@@ -60,8 +60,8 @@ jobs:
               backend/test/practice-workshop-slice.test.js backend/test/xuong-eligibility.test.js
             run 2 snapshot --test --test-concurrency=1 \
               --test-name-pattern="concurrent Judge snapshots preserve|a regular save waits" backend/test/problem-store.test.js
-            run 2 workshop --test --test-concurrency=1 \
-              --test-name-pattern="Checks and Evolve reject stale|only current-registry behavioral failures" backend/test/xuong-api.test.js
+            run 3 workshop --test --test-concurrency=1 \
+              --test-name-pattern="C8 analysis cache is durable|Checks and Evolve reject stale|only current-registry behavioral failures" backend/test/xuong-api.test.js
             run 2 evidence --test --test-concurrency=1 \
               --test-name-pattern="only complete immutable|canonical digest" backend/test/truth-core-contract.test.js
             run 8 artifact --test --test-concurrency=1 backend/test/verified-artifact.test.js

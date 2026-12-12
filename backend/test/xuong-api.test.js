@@ -87,6 +87,12 @@ test("C8 analysis cache is durable and keyed by problem, code, prompt and catalo
     const prompt = buildAnalysisSystemPrompt();
     const key = analysisCacheKey(input, prompt, seeds.listSeeds());
     assert.notEqual(key, analysisCacheKey({ ...input, code: "// changed" }, prompt, seeds.listSeeds()));
+    const problemInput = { ...input, origin: { type: "problem", problemId: "synthetic" } };
+    const problemKey = analysisCacheKey(problemInput, prompt, seeds.listSeeds());
+    assert.notEqual(problemKey, analysisCacheKey({ ...problemInput, statement: "Đề đã đổi" }, prompt, seeds.listSeeds()));
+    assert.notEqual(problemKey, analysisCacheKey({ ...problemInput, inputSummary: "Tên đã đổi" }, prompt, seeds.listSeeds()));
+    assert.notEqual(problemKey, analysisCacheKey({ ...problemInput, target: "python" }, prompt, seeds.listSeeds()));
+    assert.notEqual(problemKey, analysisCacheKey({ ...problemInput, evidenceRefs: ["/synthetic/attempt"] }, prompt, seeds.listSeeds()));
     assert.notEqual(key, analysisCacheKey(input, `${prompt}\nnew prompt`, seeds.listSeeds()));
     assert.notEqual(key, analysisCacheKey(input, prompt, [...seeds.listSeeds(), { id: "catalog-change" }]));
   } finally {
