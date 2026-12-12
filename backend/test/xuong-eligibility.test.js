@@ -38,6 +38,7 @@ test("problem origin requires a current verified full Judge attempt", async (t) 
   const result = await inputContext({ problemId: "synthetic" });
   assert.equal(result.origin.problemId, "synthetic");
   assert.equal(result.code, "int main() {}");
+  assert.equal((await inputContext({ problemId: "synthetic", code: "" })).code, "int main() {}");
   await assert.rejects(inputContext({ problemId: "synthetic", code: "changed" }), { status: 409 });
 });
 
