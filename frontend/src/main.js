@@ -23,7 +23,7 @@ import { initAnalysis } from "./features/analysis.js?v=1.2"; // "Phân tích cod
 import { initDerivedModule } from "./features/derived-module.js?v=1.4"; // module workspace: problem-derived + standalone catalog + Route Planner
 import { initFlashQuiz } from "./features/flash-quiz.js?v=1.3"; // câu hỏi = lỗi thật từ Student Model
 import { initArena } from "./features/arena.js?v=1.5"; // ⚔ Luyện tập xếp hạng: HUD + match strip + app.arena helpers
-import { initActivityWorkspace } from "./features/activity-workspace.js?v=1.8";
+import { initActivityWorkspace } from "./features/activity-workspace.js?v=1.9";
 import { initRush } from "./features/rush.js?v=1.3";
 import { initCorefill } from "./features/corefill.js?v=1.4";
 import { initAutopsy } from "./features/autopsy.js?v=2.0";

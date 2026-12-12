@@ -643,7 +643,7 @@ export function initActivityWorkspace(app) {
           if (saveState) saveState.textContent = code === savedCodes.get(entry.id) ? "Saved" : "Editing…";
           clearTimeout(saveTimer);
           saveTimer = setTimeout(() => persistCode(true), SAVE_DELAY_MS);
-        });
+        }, { readOnly: entry.readOnly });
         editorHandles.set(entry.id, handle);
       }
     } catch (error) {
