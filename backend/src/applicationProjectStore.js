@@ -5,6 +5,7 @@ const path = require("path");
 const fileStore = require("./fileStore");
 const settingsStore = require("./settingsStore");
 const problemStore = require("./problemStore");
+const judgeState = require("./judgeState");
 const ai = require("./ai");
 const { analyzeInput, assertCoachRequirement, isNaturalVietnamese } = require("./applicationAnalysis");
 const seedRegistry = require("./applicationSeedRegistry");
@@ -159,17 +160,22 @@ async function inputContext(body = {}) {
   let origin = { type: "direct-input" };
   if (body.problemId) {
     if (!(await problemStore.problemExists(body.problemId))) throw fail("Problem does not exist.", 404);
-    const [meta, savedStatement, savedCode] = await Promise.all([
-      problemStore.readMeta(body.problemId),
+    const [context, savedStatement] = await Promise.all([
+      judgeState.capture(body.problemId),
       problemStore.getFile(body.problemId, "statement"),
-      problemStore.getFile(body.problemId, "code"),
     ]);
-    if (meta.lastVerdict !== "AC") throw fail("Phát triển lời giải chỉ mở sau một Judge AC.", 409);
+    const truth = await judgeState.contract(body.problemId, { context });
+    if (truth.derivedStatus !== "verified" || truth.currentVerdict !== "AC") {
+      throw fail("Phát triển lời giải chỉ mở sau một Judge AC hiện hành.", 409);
+    }
+    if (typeof body.code === "string" && body.code !== context.code) {
+      throw fail("Code đã thay đổi; hãy lưu và Judge lại trước khi mở Xưởng.", 409);
+    }
     statement = statement || savedStatement;
-    code = code || savedCode;
-    inputSummary = meta.title || "";
+    code = context.code;
+    inputSummary = context.meta.title || "";
     evidenceRefs.push(`problem:${body.problemId}:verdict:AC`);
-    origin = { type: "problem", problemId: body.problemId, title: meta.title };
+    origin = { type: "problem", problemId: body.problemId, title: context.meta.title };
   }
   if (!statement.trim() && !code.trim()) throw fail("Provide a problem, input or code to analyze.");
   return {
