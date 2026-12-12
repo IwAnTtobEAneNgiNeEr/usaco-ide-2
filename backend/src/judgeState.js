@@ -2,11 +2,11 @@
 const fs = require("node:fs"), os = require("node:os");
 const fingerprint = require("./judgeFingerprint"), { getCompilerIdentity } = require("./compilerIdentity");
 const engine = { node: process.version, platform: process.platform, arch: process.arch, cpus: os.cpus().length, concurrencyPolicy: "half-cores-max4-reconfirm-tle-v1", runner: fingerprint.hash(fs.readFileSync(require.resolve("./runCpp"), "utf8") + fs.readFileSync(require.resolve("./judgeService"), "utf8")) };
-async function capture(id, { scope = "full", onlyTestId } = {}) {
+async function capture(id, { scope = "full", onlyTestId, submittedCode } = {}) {
   const store = require("./problemStore"), settingsStore = require("./settingsStore");
   const settings = await settingsStore.getSettings(), compiler = await getCompilerIdentity(settings);
   {
-    const { meta, code, tests: allTests, input, expected, checker: savedChecker } = await store.judgeSnapshot(id);
+    const { meta, code, tests: allTests, input, expected, checker: savedChecker } = await store.judgeSnapshot(id, { submittedCode });
     let tests = allTests.filter(t => t.oracle.state === "trusted");
     if (!tests.length && !allTests.length || scope === "scratch") {
       tests = input.trim() || expected.trim() ? [{ id: "main", name: "Scratch (Input/Expected)", input, expected, oracle: { state: "trusted", method: "user-provided" } }] : [];

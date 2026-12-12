@@ -79,6 +79,46 @@ test("recordRun racing updateProblem loses neither change", async () => {
   });
 });
 
+test("concurrent Judge snapshots preserve each submitted source", async () => {
+  await withProblem({ code: "original" }, async (id) => {
+    const submissions = ["first source", "second source", "third source"];
+    const snapshots = await Promise.all(submissions.map((submittedCode) =>
+      problemStore.judgeSnapshot(id, { submittedCode })));
+    assert.deepEqual(snapshots.map((snapshot) => snapshot.code), submissions);
+    assert.equal(await problemStore.getFile(id, "code"), submissions.at(-1));
+  });
+});
+
+test("a regular save waits until the submitted Judge snapshot is captured", { timeout: 5000 }, async () => {
+  const fileStore = require("../src/fileStore");
+  await withProblem({ code: "original" }, async (id) => {
+    const original = fileStore.writeText;
+    let release;
+    let entered;
+    const started = new Promise((resolve) => { entered = resolve; });
+    const pause = new Promise((resolve) => { release = resolve; });
+    fileStore.writeText = async (file, content) => {
+      if (content === "submitted") {
+        entered();
+        await pause;
+      }
+      return original(file, content);
+    };
+    try {
+      const snapshot = problemStore.judgeSnapshot(id, { submittedCode: "submitted" });
+      await started;
+      const save = problemStore.setFile(id, "code", "later edit");
+      release();
+      assert.equal((await snapshot).code, "submitted");
+      await save;
+      assert.equal(await problemStore.getFile(id, "code"), "later edit");
+    } finally {
+      release();
+      fileStore.writeText = original;
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // addTests — bulk import semantics
 // ---------------------------------------------------------------------------
