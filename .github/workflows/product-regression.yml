@@ -1,9 +1,10 @@
-name: Product regression (no compiler)
+name: Product regression
 
 on:
   push:
     branches:
       - 'codex/verify-slice-*'
+      - 'codex/personal-v1'
 
 permissions:
   contents: read
@@ -70,6 +71,10 @@ jobs:
           ' bash "$GITHUB_WORKSPACE" "$node_bin"
 
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [practice-workshop-browser, personal-practice]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -81,13 +86,16 @@ jobs:
           node-version: '24.17.0'
       - name: Install locked test dependencies without scripts
         run: npm ci --prefix backend --ignore-scripts --no-audit --no-fund
-      - name: Run isolated synthetic browser baseline
+      - name: Run isolated browser regression
+        env:
+          BROWSER_FIXTURE: ${{ matrix.fixture }}
         shell: bash
         run: |
           set -euo pipefail
           node_bin="$(readlink -f "$(command -v node)")"
           chrome_bin="$(readlink -f "$(command -v google-chrome)")"
           "$chrome_bin" --version
+          if [ "$BROWSER_FIXTURE" = personal-practice ]; then /usr/bin/g++ --version; fi
           mkdir "$RUNNER_TEMP/browser-shots"
           sudo chown nobody:nogroup "$RUNNER_TEMP/browser-shots"
           sudo unshare --mount --net --propagation private -- /bin/bash -euo pipefail -c '
@@ -111,13 +119,13 @@ jobs:
               USACO_IDE_HOST=127.0.0.1 USACO_COMPANION_PORT=0 PATH=/usr/bin:/bin \
               USACO_E2E_OUTPUT_DIR=/tmp/usaco/shots USACO_E2E_PROFILE_DIR=/tmp/usaco/profile \
               USACO_E2E_CHROME_PATH="$3" USACO_E2E_PUPPETEER_PATH=/tmp/usaco/source/backend/node_modules/puppeteer-core \
-              /tmp/usaco/node frontend/test/e2e/practice-workshop-browser.cjs
-          ' bash "$GITHUB_WORKSPACE" "$node_bin" "$chrome_bin" "$RUNNER_TEMP/browser-shots"
-      - name: Upload synthetic browser screenshots
+              /tmp/usaco/node "frontend/test/e2e/$5.cjs"
+          ' bash "$GITHUB_WORKSPACE" "$node_bin" "$chrome_bin" "$RUNNER_TEMP/browser-shots" "$BROWSER_FIXTURE"
+      - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: practice-workshop-browser-${{ github.sha }}
+          name: ${{ matrix.fixture }}-${{ github.sha }}
           path: ${{ runner.temp }}/browser-shots/*.png
           if-no-files-found: warn
           retention-days: 7
