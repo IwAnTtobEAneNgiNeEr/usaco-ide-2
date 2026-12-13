@@ -26,23 +26,97 @@ function markDirty(app, on) {
   renderMeta(app);
 }
 
-async function saveCode(app) {
-  if (!app.state.currentId) return false;
-  const code = app.el.codeEditor.value;
-  if (code === app.state.savedCode) { markDirty(app, false); app.setSaveState("Saved", "saved"); return true; }
-  app.setSaveState("Saving…", "saving");
-  try {
-    await api.saveCode(app.state.currentId, code);
-    app.state.savedCode = code;
-    markDirty(app, false);
-    app.setSaveState("Saved", "saved");
-    await app.syncMeta?.();
-    return true;
-  } catch (err) {
-    app.setSaveState("Save failed", "err");
-    app.toast(err.message, "err");
-    return false;
+function initFileSaves(app) {
+  const { el, state } = app;
+  const fields = {
+    code: [el.codeEditor, "savedCode", api.saveCode],
+    input: [el.ioInput, "savedInput", api.saveInput],
+    expected: [el.ioExpected, "savedExpected", api.saveExpected],
+    notes: [el.ioNotes, "savedNotes", api.saveNotes]
+  };
+  const all = Object.keys(fields);
+  let pending = Promise.resolve();
+
+  const changed = keys => keys.some(key => {
+    const [element, saved] = fields[key];
+    return element.value !== state[saved];
+  });
+
+  function save(keys) {
+    const id = state.currentId;
+    const document = state.editorDocument;
+    const snapshot = keys.map(key => [key, fields[key][0].value]);
+    const write = pending.then(async () => {
+      if (!id || state.editorDocument !== document || state.currentId !== id) return;
+      let wrote = false;
+      for (const [key, value] of snapshot) {
+        const [, saved, persist] = fields[key];
+        if (value === state[saved]) continue;
+        await persist(id, value);
+        state[saved] = value;
+        wrote = true;
+      }
+      return wrote;
+    });
+    pending = write.catch(() => {});
+    return write;
   }
+
+  async function saveAndReport(keys) {
+    const document = state.editorDocument;
+    const savesCode = keys.includes("code");
+    if (savesCode && changed(keys)) app.setSaveState("Saving…", "saving");
+    try {
+      const wrote = await save(keys);
+      if (state.editorDocument === document) {
+        if (savesCode) {
+          const dirty = changed(["code"]);
+          markDirty(app, dirty);
+          app.setSaveState(dirty ? "Editing…" : "Saved", dirty ? "" : "saved");
+        }
+        if (wrote) void app.syncMeta?.();
+      }
+      return true;
+    } catch (error) {
+      if (savesCode) app.setSaveState("Save failed", "err");
+      app.toast(error.message, "err");
+      return false;
+    }
+  }
+
+  app.saveCodeNow = () => saveAndReport(["code"]);
+  app.flushEditorFiles = async (keys = all) => {
+    const id = state.currentId;
+    const document = state.editorDocument;
+    if (!id) return true;
+    await pending;
+    while (id === state.currentId && document === state.editorDocument && changed(keys)) {
+      if (!await saveAndReport(keys)) return false;
+    }
+    return true;
+  };
+
+  const schedule = (keys, delay) => {
+    const deferred = debounce((id, document) => {
+      if (id === state.currentId && document === state.editorDocument && changed(keys)) {
+        void saveAndReport(keys);
+      }
+    }, delay);
+    return () => deferred(state.currentId, state.editorDocument);
+  };
+  for (const key of ["input", "expected", "notes"]) {
+    const [element] = fields[key];
+    const scheduleSave = schedule([key], 700);
+    element.addEventListener("input", () => {
+      if (key !== "notes") app.invalidateJudge?.();
+      scheduleSave();
+    });
+    element.addEventListener("blur", scheduleSave);
+  }
+  globalThis.addEventListener?.("beforeunload", event => {
+    if (state.currentId && changed(all)) event.preventDefault();
+  });
+  return schedule(["code"], state.settings.autosaveDelayMs || 800);
 }
 
 // ---- Highlight + gutter sync ----------------------------------------------
@@ -140,15 +214,16 @@ export function renderMeta(app) {
 }
 
 export function setEditorFiles(app, files) {
+  app.state.editorDocument = {};
   app.el.codeEditor.value = files.code || "";
-  app.state.savedCode = files.code || "";
+  app.state.savedCode = app.el.codeEditor.value;
   app.el.ioInput.value = files.input || "";
   app.el.ioExpected.value = files.expected || "";
   app.el.ioNotes.value = files.notes || "";
   app.el.ioStatement.value = files.statement || "";
-  app.state.savedInput = files.input || "";
-  app.state.savedExpected = files.expected || "";
-  app.state.savedNotes = files.notes || "";
+  app.state.savedInput = app.el.ioInput.value;
+  app.state.savedExpected = app.el.ioExpected.value;
+  app.state.savedNotes = app.el.ioNotes.value;
   app.state.savedStatement = app.el.ioStatement.value;
   markDirty(app, false);
   app.setSaveState("", "");
@@ -162,9 +237,7 @@ export function setEditorFiles(app, files) {
 
 export function initEditor(app) {
   const { el } = app;
-  const codeSaver = debounce(() => saveCode(app), app.state.settings.autosaveDelayMs || 800);
-
-  app.saveCodeNow = () => saveCode(app);
+  const codeSaver = initFileSaves(app);
   app.refreshHighlight = () => refreshHighlight(app);
   app.insertAtCursor = (text) => {
     const ed = el.codeEditor;
@@ -200,7 +273,7 @@ export function initEditor(app) {
   };
   ["keyup", "click", "input"].forEach((ev) => el.codeEditor.addEventListener(ev, updateCursorPos));
 
-  el.btnSave.addEventListener("click", () => saveCode(app));
+  el.btnSave.addEventListener("click", app.saveCodeNow);
   if (el.btnUndo) {
     el.btnUndo.addEventListener("click", () => {
       if (app.editorUndo) {
@@ -230,9 +303,6 @@ export function initEditor(app) {
     catch (err) { app.toast(err.message, "err"); }
   });
 
-  bindIoField(app, el.ioInput, "savedInput", (v) => api.saveInput(app.state.currentId, v));
-  bindIoField(app, el.ioExpected, "savedExpected", (v) => api.saveExpected(app.state.currentId, v));
-  bindIoField(app, el.ioNotes, "savedNotes", (v) => api.saveNotes(app.state.currentId, v));
   const saveStatement = debounce(async (id, variants) => {
     if (!id || id !== app.state.currentId || variants !== app.state.statementVariants
       || !app.hasUnsavedStatement()) return;
@@ -247,14 +317,6 @@ export function initEditor(app) {
     scheduleStatementSave();
   });
   el.ioStatement.addEventListener("blur", scheduleStatementSave);
-
-  app.flushIo = async () => {
-    if (!app.state.currentId) return;
-    const tasks = [];
-    if (el.ioInput.value !== app.state.savedInput) { app.state.savedInput = el.ioInput.value; tasks.push(api.saveInput(app.state.currentId, el.ioInput.value)); }
-    if (el.ioExpected.value !== app.state.savedExpected) { app.state.savedExpected = el.ioExpected.value; tasks.push(api.saveExpected(app.state.currentId, el.ioExpected.value)); }
-    if (tasks.length) { try { await Promise.all(tasks); } catch (err) { app.toast(err.message, "err"); } }
-  };
 }
 
 function handleKeydown(app, e) {
@@ -382,16 +444,4 @@ function expandSnippet(app, word, caretPos) {
   const finalCaret = caretIdx >= 0 ? wordStart + caretIdx : wordStart + clean.length;
   setValue(app, value.slice(0, wordStart) + clean + value.slice(caretPos), finalCaret);
   fireInput(app);
-}
-
-function bindIoField(app, element, savedKey, saver) {
-  const save = debounce(async () => {
-    if (!app.state.currentId) return;
-    const v = element.value;
-    if (v === app.state[savedKey]) return;
-    try { await saver(v); app.state[savedKey] = v; await app.syncMeta?.(); }
-    catch (err) { app.toast(err.message, "err"); }
-  }, 700);
-  element.addEventListener("input", () => { if (savedKey !== "savedNotes") app.invalidateJudge?.(); save(); });
-  element.addEventListener("blur", save);
 }

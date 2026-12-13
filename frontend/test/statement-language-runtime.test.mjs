@@ -132,6 +132,18 @@ function harness(t, {
       }, tests: [] });
     }
 
+    const file = /^\/api\/problems\/([^/]+)\/(code|input|expected|notes)$/.exec(url);
+    if (method === "PUT" && file && problems.has(file[1])) {
+      const [, id, kind] = file;
+      try {
+        await beforeWrite({ id, kind, data });
+      } catch (error) {
+        return { ok: false, status: 503, text: async () => JSON.stringify({ error: error.message }) };
+      }
+      problems.get(id)[kind] = data[kind];
+      return reply({ ok: true });
+    }
+
     const match = /^\/api\/problems\/([^/]+)(?:\/(statement|statementEn|statementVi))?$/.exec(url);
     if (method === "PUT" && match && problems.has(match[1])) {
       const [, id, kind] = match;
@@ -189,8 +201,7 @@ function harness(t, {
     app.state.currentId = id;
     app.setStatementVariants({ ...saved, sourceLanguage: saved.statementSourceLanguage });
     app.state.activeStatementLanguage = app.state.statementVariants.sourceLanguage;
-    field.value = saved.statement;
-    app.state.savedStatement = field.value;
+    setEditorFiles(app, saved);
   }
   open();
 
@@ -209,6 +220,45 @@ function harness(t, {
     }
   };
 }
+
+test("switching and reopening a problem preserves code, scratch input and notes before autosave", async t => {
+  const { app, disk, other, el, mountLifecycle } = harness(t);
+  mountLifecycle();
+  el.codeEditor.value = "// Working on the first problem";
+  el.ioInput.value = "12 8";
+  el.ioExpected.value = "20";
+  el.ioNotes.value = "Check zero and negative inputs";
+  await app.loadProblem("other");
+  assert.equal(app.state.currentId, "other");
+  assert.equal(other.code, undefined);
+  assert.equal(disk.code, "// Working on the first problem");
+  assert.equal(disk.input, "12 8");
+  assert.equal(disk.expected, "20");
+  assert.equal(disk.notes, "Check zero and negative inputs");
+  await app.loadProblem("synthetic");
+  assert.equal(el.codeEditor.value, disk.code);
+  assert.equal(el.ioNotes.value, disk.notes);
+});
+
+test("failed draft write keeps the original problem open and can be retried", async t => {
+  let fail = true;
+  const { app, disk, el, mountLifecycle } = harness(t, {
+    beforeWrite({ kind }) {
+      if (kind === "input" && fail) throw new Error("Temporary write failure");
+    }
+  });
+  mountLifecycle();
+  el.ioInput.value = "10 1";
+  await app.loadProblem("other");
+  assert.equal(app.state.currentId, "synthetic");
+  assert.equal(el.ioInput.value, "10 1");
+  assert.equal(app.state.savedInput, "");
+  assert.equal(disk.input, undefined);
+  fail = false;
+  await app.loadProblem("other");
+  assert.equal(app.state.currentId, "other");
+  assert.equal(disk.input, "10 1");
+});
 
 for (const [source, translation, language, kind] of [
   [english, vietnamese, "vi", "statementVi"],

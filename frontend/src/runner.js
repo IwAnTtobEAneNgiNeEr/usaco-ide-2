@@ -109,7 +109,7 @@ function setRuntime(app, ms) {
 
 // ---- Output rendering -----------------------------------------------------
 
-function renderRunOutput(app, r) {
+function renderRunOutput(app, r, { input = app.el.ioInput.value, expected = app.el.ioExpected.value } = {}) {
   if (r.compilerMissing) {
     setVerdict(app, "CE", "CE · no g++");
     if (app.playSound) app.playSound("error");
@@ -129,7 +129,7 @@ function renderRunOutput(app, r) {
   setStderr(app, r.stderr, r.verdict === "CE");
   // Full side-by-side diff (expected box vs actual stdout) when wrong.
   app.state._diffTests = r.verdict === "WA"
-    ? [{ name: "stdin run", input: app.el.ioInput.value, expected: app.el.ioExpected.value, actual: r.stdout }]
+    ? [{ name: "stdin run", input, expected, actual: r.stdout }]
     : [];
   renderSideDiff(app, 0);
   showCoachAsk(app, r.compilerMissing ? "CE" : r.verdict);
@@ -453,86 +453,97 @@ export function initRunner(app) {
 
   // In-flight controllers. Re-invoking (button now ⏹ Stop, or the keyboard
   // shortcut) aborts instead of stacking a second run.
-  let runAbort = null;
-  let judgeAbort = null;
-
-  app.runOne = async () => {
-    if (runAbort) { runAbort.abort(); return; }
-    if (judgeAbort || !app.state.currentId) return;
-    if (app.incrementRuns) app.incrementRuns();
-    runAbort = new AbortController();
-    setBusy(app, "run");
-    setVerdict(app, "running", "RUNNING…");
-    showCoachAsk(app, null);
-    app.setTab("run");
-    try {
-      await app.saveCodeNow();
-      await app.flushIo();
-      if (app.refreshIoGutters) app.refreshIoGutters();
-      const r = await api.run(app.state.currentId, app.getEditorValue(), { signal: runAbort.signal });
-      renderRunOutput(app, r);
-      app.bus && app.bus.emit("verdict", { kind: "run", verdict: r.compilerMissing ? "CE" : r.verdict });
-      await app.syncMeta();
-    } catch (err) {
-      if (err && err.aborted) {
-        setVerdict(app, "idle", "STOPPED");
-      } else {
-        setVerdict(app, "idle", "ERROR");
-        setStderr(app, err.message);
-        app.toast(err.message, "err");
-      }
-    } finally {
-      runAbort = null;
-      setBusy(app, null);
+  let active = null;
+  app.refreshRunControls = () => {
+    const kind = active?.kind;
+    setBusy(app, kind === "single" ? null : kind);
+    if (active && active.document !== app.state.editorDocument) {
+      app.el.btnRun.disabled = true;
+      app.el.btnJudge.disabled = true;
     }
   };
 
-  app.judgeAll = async () => {
-    if (judgeAbort) { judgeAbort.abort(); return; }
-    if (runAbort || !app.state.currentId) return;
-    if (app.incrementRuns) app.incrementRuns();
-    judgeAbort = new AbortController();
-    setBusy(app, "judge");
-    setVerdict(app, "running", "JUDGING…");
-    showCoachAsk(app, null);
-    app.setTab("run");
+  async function execute(kind, testId) {
+    const id = app.state.currentId;
+    const document = app.state.editorDocument;
+    const belongsToOpenProblem = () => app.state.currentId === id && app.state.editorDocument === document;
+    if (active) {
+      if (active.kind === kind && kind !== "single" && belongsToOpenProblem() && active.document === document) {
+        active.controller.abort();
+      }
+      return;
+    }
+    if (!id || app.state._problemNavigationPending) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const full = kind !== "single";
+    active = { kind, controller, document };
+    app.refreshRunControls();
+    if (full) {
+      app.incrementRuns?.();
+      setVerdict(app, "running", kind === "run" ? "RUNNING…" : "JUDGING…");
+      showCoachAsk(app, null);
+      app.setTab("run");
+    }
+
     try {
-      await app.saveCodeNow();
-      const r = await api.judge(app.state.currentId, app.getEditorValue(), undefined, { signal: judgeAbort.signal });
-      renderJudgeOutput(app, r);
-      applyTestResults(app, r.results);
-      app.state.lastJudge = r; // verdict rail / autopsy read the failing test from here
-      if (r.truth?.judgeFingerprint && r.truth.judgeFingerprint !== r.judgeFingerprint) app.invalidateJudge?.();
-      // r.arena (⚔ Đấu Trường): match transition + rating delta, computed by the
-      // backend inside the same judge round-trip — the moment card reveals it
-      // with zero extra fetches. Absent on older backends; consumers null-check.
-      app.bus && app.bus.emit("verdict", { kind: "judge", verdict: r.compilerMissing ? "CE" : r.verdict, summary: r.summary, arena: r.arena || null });
-      await app.syncMeta();
-      return r;
-    } catch (err) {
-      if (err && err.aborted) {
-        setVerdict(app, "idle", "STOPPED");
-        app.toast("Đã dừng chấm.", "ok");
+      const saved = await app.flushEditorFiles(kind === "run" ? ["code", "input", "expected"] : ["code"]);
+      if (!belongsToOpenProblem() || app.state._problemNavigationPending) return;
+      signal.throwIfAborted();
+      if (!saved) {
+        if (full) setVerdict(app, "idle", "SAVE FAILED");
+        return;
+      }
+      const code = app.getEditorValue();
+      const scratch = { input: app.el.ioInput.value, expected: app.el.ioExpected.value };
+      if (kind === "run") app.refreshIoGutters?.();
+      const result = kind === "run"
+        ? await api.run(id, code, { signal })
+        : await api.judge(id, code, testId, { signal });
+      if (!belongsToOpenProblem()) return;
+
+      if (kind === "single") {
+        applyTestResults(app, result.results);
+        if (result.compilerMissing) app.toast("g++ not found — see Settings", "err");
+        return result;
+      }
+      if (kind === "run") {
+        renderRunOutput(app, result, scratch);
       } else {
-        setVerdict(app, "idle", "ERROR");
-        setStderr(app, err.message);
-        app.toast(err.message, "err");
+        renderJudgeOutput(app, result);
+        applyTestResults(app, result.results);
+        app.state.lastJudge = result;
+        if (result.truth?.judgeFingerprint && result.truth.judgeFingerprint !== result.judgeFingerprint) app.invalidateJudge?.();
+      }
+      app.bus?.emit("verdict", {
+        kind, verdict: result.compilerMissing ? "CE" : result.verdict,
+        ...(kind === "judge" ? { summary: result.summary, arena: result.arena || null } : {})
+      });
+      await app.syncMeta();
+      return result;
+    } catch (error) {
+      if (!belongsToOpenProblem()) return;
+      if (signal.aborted || error?.aborted) {
+        if (full) setVerdict(app, "idle", "STOPPED");
+        if (kind === "judge") app.toast("Đã dừng chấm.", "ok");
+      } else {
+        if (full) {
+          setVerdict(app, "idle", "ERROR");
+          setStderr(app, error.message);
+        }
+        app.toast(error.message, "err");
       }
     } finally {
-      judgeAbort = null;
-      setBusy(app, null);
+      active = null;
+      app.refreshRunControls();
     }
-  };
+  }
 
-  app.runSingleTest = async (testId) => {
-    if (!app.state.currentId) return;
-    try {
-      await app.saveCodeNow();
-      const r = await api.judge(app.state.currentId, app.getEditorValue(), testId);
-      applyTestResults(app, r.results);
-      if (r.compilerMissing) app.toast("g++ not found — see Settings", "err");
-    } catch (err) { app.toast(err.message, "err"); }
-  };
+  app.runOne = () => execute("run");
+  app.judgeAll = () => execute("judge");
+  app.runSingleTest = testId => execute("single", testId);
+
 }
 
 export { renderRunOutput, renderJudgeOutput };

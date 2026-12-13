@@ -3,12 +3,12 @@
 import { api } from "./api.js?v=3.0";
 import { initLayout, setTab, setView, setLayoutMode, cycleLayoutMode, getSavedLayoutMode } from "./layout.js?v=2.5";
 import { initProblems, renderProblems } from "./problems.js?v=2.6";
-import { initEditor, renderMeta, setEditorFiles } from "./editor.js?v=2.3";
-import { mountCmEditor } from "./editor-cm.js?v=2.4";
+import { initEditor, renderMeta, setEditorFiles } from "./editor.js?v=2.4";
+import { mountCmEditor } from "./editor-cm.js?v=2.5";
 import { initTests, renderTests } from "./testcases.js?v=2.4";
-import { initRunner, renderHistory } from "./runner.js?v=2.9";
-import { initSettings } from "./settings.js?v=2.4";
-import { initLanguage } from "./i18n.js?v=1.1";
+import { initRunner, renderHistory } from "./runner.js?v=2.10";
+import { initSettings } from "./settings.js?v=2.5";
+import { initLanguage } from "./i18n.js?v=1.2";
 import { initStatement, loadProblemView } from "./statement.js?v=3.3";
 import { initTimer } from "./timer.js?v=2.5";
 import { initHints } from "./hints.js?v=2.3";
@@ -244,13 +244,15 @@ app.refreshProblems = async () => {
 };
 
 let problemLoad = 0;
-async function flushStatementBeforeNavigation(requestedLoad) {
+async function flushProblemBeforeNavigation(requestedLoad) {
   while (requestedLoad === problemLoad && app.state.currentId) {
+    if (!await app.flushEditorFiles()) return false;
     const pending = app.waitForStatementWrites(app.state.currentId);
     if (pending) await pending;
     else if (app.hasUnsavedStatement()) await app.persistActiveStatementVariant();
     else break;
   }
+  return requestedLoad === problemLoad;
 }
 
 app.clearEditor = async () => {
@@ -258,7 +260,10 @@ app.clearEditor = async () => {
   app.state._problemNavigationVersion = requestedLoad;
   app.state._problemNavigationPending = true;
   try {
-    await flushStatementBeforeNavigation(requestedLoad);
+    if (!await flushProblemBeforeNavigation(requestedLoad)) {
+      if (requestedLoad === problemLoad) app.state._problemNavigationPending = false;
+      return;
+    }
   } catch (err) {
     if (requestedLoad === problemLoad) {
       app.state._problemNavigationPending = false;
@@ -269,6 +274,7 @@ app.clearEditor = async () => {
   }
   if (requestedLoad !== problemLoad) return;
   app.state.currentId = null;
+  app.state.editorDocument = null;
   app.state.meta = null;
   app.setStatementVariants({});
   app.state.canvasScene = null;
@@ -279,6 +285,7 @@ app.clearEditor = async () => {
   if (!app.goHome) app.el.currentTitle.textContent = "Chưa chọn bài";
   app.el.btnRun.disabled = true;
   app.el.btnJudge.disabled = true;
+  app.refreshRunControls?.();
   if (app.refreshSynthAvail) app.refreshSynthAvail();
   renderProblems(app);
   app.state._problemNavigationPending = false;
@@ -305,21 +312,23 @@ app.loadProblem = async (id) => {
   app.state._problemNavigationVersion = requestedLoad;
   app.state._problemNavigationPending = true;
   try {
-    await flushStatementBeforeNavigation(requestedLoad);
+    if (!await flushProblemBeforeNavigation(requestedLoad)) return;
     await app.waitForStatementWrites(id);
     if (requestedLoad !== problemLoad) return;
     // One bundled request (meta + files + tests) instead of seven.
     let workspace;
     while (true) {
       const previous = id === app.state.currentId ? { ...app.state.statementVariants } : null;
+      const savedKeys = ["savedCode", "savedInput", "savedExpected", "savedNotes"];
+      const before = savedKeys.map(key => app.state[key]);
       workspace = await api.getWorkspace(id);
       if (requestedLoad !== problemLoad) return;
-      await flushStatementBeforeNavigation(requestedLoad);
+      if (!await flushProblemBeforeNavigation(requestedLoad)) return;
       if (requestedLoad !== problemLoad) return;
       // A reload of the current problem may have fetched bytes from before the flush.
       if (!previous || ["canonical", "en", "vi", "sourceLanguage", "revision"].every(
         (key) => previous[key] === app.state.statementVariants[key]
-      )) break;
+      ) && savedKeys.every((key, index) => app.state[key] === before[index])) break;
     }
     const { problem, code, input, expected, notes, statement, statementEn, statementVi, tests } = workspace;
     app.state.currentId = id;
@@ -341,6 +350,7 @@ app.loadProblem = async (id) => {
     setLayoutMode(app, getSavedLayoutMode());
     renderMeta(app);
     setEditorFiles(app, { code, input, expected, notes, statement });
+    app.refreshRunControls?.();
     app.bus && app.bus.emit("problem:opened", { id });
     app.setStatementVariants?.({
       statement, statementEn, statementVi, sourceLanguage: problem.statementSourceLanguage, statementRevision: problem.statementRevision

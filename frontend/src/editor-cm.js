@@ -12,7 +12,6 @@
 // tabSize, and the CM6 lifecycle. If the bundle fails to load we return false
 // and editor.js falls back to the original textarea path so the app never bricks.
 
-import { api } from "./api.js";
 import { SNIPPETS } from "./snippet-table.js";
 
 const CM_BUNDLE = "../vendor/codemirror/codemirror.js";
@@ -20,35 +19,6 @@ const CM_BUNDLE = "../vendor/codemirror/codemirror.js";
 function debounce(fn, ms) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-}
-
-function markDirty(app, on) {
-  app.state.dirty = on;
-  if (app.el.dirtyDot) app.el.dirtyDot.classList.toggle("on", on);
-}
-
-async function saveCode(app) {
-  if (!app.state.currentId) return false;
-  const code = app.editorView ? app.editorView.state.doc.toString() : "";
-  if (code === app.state.savedCode) {
-    markDirty(app, false);
-    app.setSaveState("Saved", "saved");
-    await app.syncMeta?.();
-    return true;
-  }
-  app.setSaveState("Saving…", "saving");
-  try {
-    await api.saveCode(app.state.currentId, code);
-    app.state.savedCode = code;
-    markDirty(app, false);
-    app.setSaveState("Saved", "saved");
-    await app.syncMeta?.();
-    return true;
-  } catch (err) {
-    app.setSaveState("Save failed", "err");
-    app.toast(err.message, "err");
-    return false;
-  }
 }
 
 function detectFreopen(app, code) {
@@ -324,7 +294,7 @@ export async function mountCmEditor(app) {
   const saveKey = {
     key: "Mod-s",
     preventDefault: true,
-    run() { saveCode(app); return true; }
+    run() { void app.saveCodeNow(); return true; }
   };
 
   // ---- Tab-size compartment (settings.js can re-apply) ------------------

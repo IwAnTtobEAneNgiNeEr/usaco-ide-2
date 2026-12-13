@@ -57,7 +57,7 @@ async function setCode(page, source) {
   await page.keyboard.down("Control");
   await page.keyboard.press("a");
   await page.keyboard.up("Control");
-  await page.keyboard.insertText(source);
+  await page.keyboard.sendCharacter(source);
   await page.waitForFunction(source => document.querySelector("#code-editor").value === source, {}, source);
 }
 
