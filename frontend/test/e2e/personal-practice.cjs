@@ -128,6 +128,8 @@ async function operation(page, kind, verdict) {
     const rejected = await operation(page, "judge", "WA");
     assert.ok(rejected.results.some(row => row.status === "WA" && row.expected !== row.actual));
     await page.waitForSelector("#diff-section:not(.hidden)");
+    const inputHeights = await page.$$eval("#io-input, #io-expected", fields => fields.map(field => field.clientHeight));
+    assert.ok(inputHeights.every(height => height >= 48), `Input controls shrank after WA: ${inputHeights.join(", ")}`);
     await shot("wrong-answer");
 
     await setCode(page, invalid);
