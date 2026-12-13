@@ -84,14 +84,24 @@ async function operation(page, kind, verdict) {
     const page = await browser.newPage();
     const aiCalls = [];
     const outsideRequests = [];
+    let failInputSave = false;
+    let runs = 0;
     await page.setRequestInterception(true);
     page.on("request", request => {
       if (request.url().startsWith(base + "api/ai/") && request.method() === "POST") aiCalls.push(request.url());
+      if (request.method() === "POST" && request.url().endsWith("/run")) runs += 1;
+      if (failInputSave && request.method() === "PUT" && request.url().endsWith("/input")) {
+        request.respond({ status: 503, contentType: "application/json", body: '{"error":"Synthetic save failure"}' });
+        return;
+      }
       if (request.url().startsWith(base) || /^(data|blob):/.test(request.url())) request.continue();
       else { outsideRequests.push(request.url()); request.abort(); }
     });
     const shot = name => page.screenshot({ path: path.join(config.output, "personal-" + name + ".png") });
 
+    await page.evaluateOnNewDocument(() => {
+      if (!localStorage.getItem("usaco-ui-language")) localStorage.setItem("usaco-ui-language", "en");
+    });
     await page.goto(base, { waitUntil: "networkidle2" });
     await page.click("#welcome-start");
     await page.waitForSelector(".cm-content");
@@ -130,11 +140,25 @@ async function operation(page, kind, verdict) {
     await page.waitForFunction(source => document.querySelector("#code-editor").value === source, {}, invalid);
     await page.click('[data-tab="history"]');
     await page.waitForSelector("#history-list [data-i]");
-    assert.match(await page.$eval("#history-list", el => el.textContent), /\bAC\b/);
-    assert.match(await page.$eval("#history-list", el => el.textContent), /\bCE\b/);
-    await page.click("#history-list [data-i]");
+    const verdicts = await page.$$eval("#history-list .vbadge", entries => entries.map(entry => entry.textContent.trim()));
+    assert.deepEqual(verdicts, ["CE", "WA", "AC", "AC"]);
+    await page.locator("#history-list [data-i]").filter(item => item.querySelector(".vbadge").textContent === "CE").click();
     await page.waitForFunction(() => document.querySelector("#history-detail").textContent.includes("error:"));
     await shot("history-restart");
+    failInputSave = true;
+    const runsBeforeFailure = runs;
+    await setCode(page, solution);
+    await page.click('[data-tab="run"]');
+    await setField(page, "#io-input", "8 9\n");
+    await setField(page, "#io-expected", "17\n");
+    await page.click("#btn-run");
+    await page.waitForFunction(() => document.querySelector("#output-verdict").textContent === "SAVE FAILED");
+    assert.equal(runs, runsBeforeFailure, "Run must not silently use the previously saved input");
+    failInputSave = false;
+    const retry = await operation(page, "run", "AC");
+    assert.equal(retry.stdout, "17\n");
+    console.log("PASS save failure: no execution with stale input and retry uses the new input");
+
     assert.deepEqual(aiCalls, []);
     assert.deepEqual(outsideRequests, []);
     console.log("PASS restart: saved code, historical AC and CE with diagnostics, no AI execution");
