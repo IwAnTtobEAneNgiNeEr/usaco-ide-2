@@ -1,40 +1,40 @@
-# USACO IDE 2.0
+# USACO IDE
 
-Local C++ practice IDE: Express backend, vanilla JavaScript frontend, file-based workspace and g++ Judge. This branch includes the Truth Core fixes verified before the 2026-10-17 governance campaign. The campaign originally received an extracted ZIP; the current Git checkout and its remote have observable history, but that does not invent ancestry for the ZIP. Recheck the actual branch and commit before work.
+A local browser IDE for C++ practice. Open a problem, edit the solution, try a custom input with **Run**, and check the saved tests with **Judge**. Attempts and compiler diagnostics are available in **History**. The first start adds a small example when the workspace is empty.
 
-**Local use only.** C++ runs with the server process's OS permissions. Temporary work directories, output caps and application checks do not supply hosted isolation, memory quotas or disk quotas. Use a separately verified application execution environment on the borrowed Windows machine. Current local runtime gates are BLOCKED; see harness/BOOTSTRAP_REPORT.md. Do not expose the service to LAN/Internet.
+## Start Practice
 
-## Quickstart
+Use Node.js 24 and a C++17-capable `g++` in an approved execution environment. The server runs submitted programs with its operating system privileges. Keep it on loopback and follow the [execution requirements](docs/operations/development.md#application-execution-containment). Direct execution on the borrowed Windows host is blocked.
 
-Node 24 and GCC 16.2 were validated locally; npm and a C++17-capable g++ are required. The older engines >=18 manifest range is not a promise that end-of-life Node releases remain supported. Electron packaging and other platforms have not been revalidated here.
+Run `npm run setup` once per checkout or after the backend lockfile changes. The command installs locked dependencies with lifecycle scripts disabled.
 
-On a trusted development environment, install exactly the backend lockfile dependencies (no lifecycle hooks):
+In a Linux shell inside the approved environment, choose a persistent directory you own, outside the checkout.
 
-~~~powershell
-npm ci --prefix backend --ignore-scripts
-node scripts/verify-repository.cjs
-# Pick a NEW, owned directory outside source; never point at another user's data.
-$env:USACO_IDE_USER_DATA_DIR = 'C:\path\to\owned-usaco-data'
-$env:USACO_IDE_HOST = '127.0.0.1'
-$env:USACO_COMPANION_PORT = '0'
+```sh
+export USACO_IDE_USER_DATA_DIR="$HOME/usaco-ide-data"
+export USACO_IDE_HOST=127.0.0.1
+export USACO_COMPANION_PORT=0
 npm start
-~~~
+```
 
-Default UI: http://127.0.0.1:5050. AI is optional. Configure it manually only if authorized; prompts can send source/problem material to the selected provider. Never commit API settings or copy a personal browser profile. See [AI configuration](docs/AIConfiguration.md).
+Open [http://127.0.0.1:5050](http://127.0.0.1:5050) in the same environment. Use **Run** for custom input and **Judge** for the saved test suite. Stop the server with Ctrl+C. Start it again with the same data directory to reopen the previous work. On an approved Windows system, set the same variables via PowerShell or Command Prompt before running `npm.cmd start`. The [launcher scripts](launcher/) use the same start command.
 
-On the borrowed Windows machine, **do not run the server/compiler directly using the quickstart**. Follow the verified execution requirements in [development and tests](docs/operations/development.md). Historical kit commands apply only where that kit and containment have been verified.
+Practice works without a login or AI key. Optional AI features can send code or problem material to your selected provider. [AI configuration](docs/AIConfiguration.md).
 
-## Develop safely
+## Source and verification
 
-- [AGENTS.md](AGENTS.md): concise instructions and approval boundaries.
-- [Development, tests and recovery](docs/operations/development.md): reproducible commands and rollback.
-- [Truth Core contract](docs/security/truth-core.md): current versus historical verdicts, oracle trust and immutable evidence.
-- [Threat model](docs/security/threat-model.md) and [SECURITY.md](SECURITY.md): controls, limitations and private reporting.
-- [CONTRIBUTING.md](CONTRIBUTING.md): review and regression expectations.
-- [Bắt đầu với agent](docs/agent-work/START.md): tình hình, cách giao việc và bàn giao giữa các phiên.
+| Directory | Owner |
+| --- | --- |
+| `frontend/src` | Editor, saved drafts, and Practice UI. Run and Judge display the result from the backend. |
+| `backend/src` | Express APIs, file storage, compiler execution, and the current verdict and attempt contracts. |
+| `backend/test`, `frontend/test` | Regression tests and Chrome flows. |
+| `scripts`, `harness`, `.github/workflows` | Repository checks, existing task contracts, and CI. |
+| `docs` | Operations, security contracts, and historical references. |
 
-npm test runs real compiler tests, so containment is required on the borrowed machine. This branch's CI runs only static repository/syntax checks; it does not claim Judge/browser/security coverage. Recheck dependency alerts and remote rules before acting; their state can change independently of this document.
+The data directory contains `data/` (settings) and `workspace/` (problems, solutions, tests and attempts). Back it up separately from Git.
 
-Runtime belongs under USACO_IDE_USER_DATA_DIR: data/ and workspace/. Without it, the app defaults to the source root; .gitignore helps avoid accidental additions but is not a security boundary. Keep backups outside Git. Local research/event logs exist; review [docs/NCKH.md](docs/NCKH.md) before handling participant data.
+Use [`codex/personal-v1`](https://github.com/IwAnTtobEAneNgiNeEr/usaco-ide-2/tree/codex/personal-v1) as the development branch for this version. Check the exact commit in GitHub Actions when choosing a stable checkpoint. Before committing, run `npm run check:repo` and the relevant regressions. Push reviewed commits with a fast-forward when publication is authorized.
 
-Historical product plans are retained in [legacy notes](docs/reference/legacy-product-direction.md). They are not a migration plan or verified Git provenance. This campaign introduces no web deployment or product redesign. License: [MIT](LICENSE), preserved without changing copyright/ownership claims.
+CI checks syntax, runs selected regressions, and exercises Practice in Chrome with reviewed C++ fixtures. The separate Workshop browser test uses simulated execution. `npm test` can compile and run C++, so run it only in an environment approved for that suite. See [Development and testing](docs/operations/development.md) and [Truth Core](docs/security/truth-core.md).
+
+[License](LICENSE) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)

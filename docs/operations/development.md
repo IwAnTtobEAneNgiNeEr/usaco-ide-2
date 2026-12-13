@@ -2,7 +2,7 @@
 
 ## Source and setup
 
-Use the full governance app tree, not the older ZIP or a changes-only overlay. The historical campaign used SOURCE_OF_TRUTH.md and SHA-256 manifests; an archive alone implies no Git ancestry. For a Git checkout, additionally verify the current commit, branch, remote and intended base. Keep runtime and backups outside source. Reuse working dependencies; for a clean trusted environment use Node 24 and npm ci --prefix backend --ignore-scripts. Check the lockfile before installation. Optional desktop packaging is not part of this verified setup.
+Use the development branch and setup command in [README.md](../../README.md). Verify the checkout's Git ancestry, remote and intended base before editing. Keep runtime and backups outside source. Reuse dependencies while the lockfile matches.
 
 Static check (no app import, compiler, tests or network): node scripts/verify-repository.cjs. It checks JSON/syntax/hygiene with size/time limits. It is heuristic and does not replace a secret scanner or actual Git index inspection.
 
@@ -28,7 +28,7 @@ Do not execute compiler tests, student binaries or the backend directly on the b
 
 ## Regression and browser evidence
 
-Minimum targeted set: truth-campaign, truth-core-contract, judge-service, problem-store, persistence, verified-artifact, verified-artifact-route, verified-artifact-integration, verify-tests, trust-layer, test-generation, statement-samples, smoke, backend-patch (confirm exact filenames against backend/test). Full suite is npm test's inventory and must be contained. Preserve TAP counts, failing attempts and actual environment versions.
+The [product workflow](../../.github/workflows/product-regression.yml) binds results to the exact pushed SHA. The personal Practice Chrome test starts and restarts the app with g++ and a fresh data directory. It uses reviewed C++ fixtures. Workshop browser coverage simulates execution. The full backend suite (`npm test`) requires approved containment. For frontend unit tests without the compiler, run `node --test 'frontend/test/*.test.mjs'`.
 
 Use a new profile with synthetic data for browser checks. Required affected flows: AC -> expected edit -> stale -> WA, CE inspect after reload/restart, wrong AI expected excluded, cancelled/single attempts not full AC, import/Stop and unchanged persistence. Headless Chrome with its sandbox enabled is used locally; no personal cookies. Browser evidence and compiler output remain in the kit and are reviewed before export.
 

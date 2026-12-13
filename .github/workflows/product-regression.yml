@@ -66,8 +66,7 @@ jobs:
             run 2 evidence --test --test-concurrency=1 \
               --test-name-pattern="only complete immutable|canonical digest" backend/test/truth-core-contract.test.js
             run 8 artifact --test --test-concurrency=1 backend/test/verified-artifact.test.js
-            run 50 frontend --test --test-concurrency=1 \
-              frontend/test/xuong-eligibility.test.mjs frontend/test/xuong-v2-model.test.mjs
+            run 296 frontend --test --test-concurrency=1 frontend/test/*.test.mjs
           ' bash "$GITHUB_WORKSPACE" "$node_bin"
 
   browser:

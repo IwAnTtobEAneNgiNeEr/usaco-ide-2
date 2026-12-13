@@ -120,6 +120,9 @@ async function operation(page, kind, verdict) {
     assert.equal(accepted.results.length, 3);
     assert.ok(accepted.results.every(row => row.name && Number.isFinite(row.timeMs)));
     await shot("accepted");
+    await page.click('[data-tab="tests"]');
+    await page.waitForSelector("#tests-list .tcard", { visible: true });
+    assert.equal(await page.$$eval("#tests-list .tcard", entries => entries.length), 3);
     await setCode(page, wrong);
     assert.notEqual(await page.$eval("[data-truth-status]", el => el.dataset.truthStatus), "verified");
     const rejected = await operation(page, "judge", "WA");
