@@ -24,3 +24,17 @@ Nhánh khôi phục giữ nguyên mã ứng dụng Practice. Merge lưu trữ đ
 Mẫu VM dùng Alpine 3.23 x86_64 BIOS cloud-init, QEMU portable 11.1 và ghim mốc Practice đã kiểm chứng trong `seed/user-data`. Sau khi lấy QEMU và image Alpine từ nguồn chính thức, xác minh checksum và chuẩn bị `qemu/` cùng `alpine-base.qcow2` bên cạnh launcher. Tạo `seed.iso` với `make-seed.ps1` trong PowerShell được phép, và dùng `qemu-img create -f qcow2 -F qcow2 -b alpine-base.qcow2 practice.qcow2 8G`. Khởi động lần đầu có seed ISO và mạng để cài gói. Guest sẽ tự tắt sau khi cài. Sau đó dùng `Open Practice.cmd`, tạo shortcut Desktop tới file đó nếu muốn. Launcher hằng ngày chỉ chuyển tiếp cổng loopback và chạy với `restrict=on`. Không dùng cấu hình cấp phát với dữ liệu thật.
 
 [Nguồn QEMU](https://www.qemu.org/download/) · [Image Alpine](https://alpinelinux.org/cloud/) · [Yêu cầu containment](docs/operations/development.md#application-execution-containment)
+
+## Định hướng khi tiếp tục phát triển
+
+Yêu cầu sử dụng mới nhất là một IDE C++ gọn như USACO IDE ban đầu. Luồng chính là **tạo bài → dán đề → viết C++ → Run với stdin → xem stdout hoặc lỗi biên dịch → tự nộp lên OJ**. Ô Expected là tùy chọn. Judge, AC/WA và Xưởng là chức năng có sẵn ngoài luồng chính. Tài khoản, AI, Electron và public hosting nằm ngoài phạm vi Practice cá nhân.
+
+Ưu tiên sửa lỗi đã tái hiện trong editor, lưu nháp, input/output và việc mở lại bài. Dùng frontend, backend và bài kiểm thử đã có. Kiểm thử với g++ thật trong môi trường đã được phép trước khi công nhận một mốc Practice dùng được. Harness đang đóng băng. Các candidate harness và sản phẩm giữ nguyên trạng thái kiểm chứng trước đó.
+
+| Tài liệu | Vai trò |
+| --- | --- |
+| [Bàn giao Personal Practice](docs/agent-work/2026-12-13-personal-practice.md) | Mốc đã kiểm chứng và thay đổi thực tế |
+| [Quyết định sản phẩm](docs/product/OWNER-DECISIONS.md), [bản nháp sản phẩm](docs/product/PRODUCT-SPEC-DRAFT.md) | Bối cảnh quyết định theo từng đợt |
+| [Roadmap nháp](docs/product/RECONSTRUCTION-ROADMAP-DRAFT.md), [batch đầu](docs/product/FIRST-IMPLEMENTATION-BATCH.md), [implementation tham chiếu](docs/product/REFERENCE-IMPLEMENTATIONS.md) | Kế hoạch lịch sử. Đối chiếu với yêu cầu Practice mới nhất trước khi dùng. |
+| [Kế hoạch harness](harness/RECONSTRUCTION_PLAN.md), [task graph](harness/TASK_GRAPH.json) | Trạng thái và kế hoạch của bản harness đi cùng Practice |
+| [Ghi chú checkpoint B3](https://github.com/IwAnTtobEAneNgiNeEr/usaco-ide-2/blob/e6896c5/docs/agent-work/2026-12-10-checkpoint-b3.md), [bằng chứng thực thi tự động](https://github.com/IwAnTtobEAneNgiNeEr/usaco-ide-2/blob/e6896c5/docs/agent-work/2026-12-10-automated-evidence.md) | Có trong lịch sử clone tại candidate e6896c5. Chưa xác minh đầy đủ để tích hợp. |
