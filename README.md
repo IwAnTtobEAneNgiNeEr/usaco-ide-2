@@ -1,5 +1,7 @@
 # USACO IDE
 
+[Khôi phục sau khi cài lại máy](RECOVERY.md)
+
 A local browser IDE for C++ practice. Open a problem, edit the solution, try a custom input with **Run**, and check the saved tests with **Judge**. Attempts and compiler diagnostics are available in **History**. The first start adds a small example when the workspace is empty.
 
 ## Start Practice

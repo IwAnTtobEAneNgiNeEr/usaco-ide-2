@@ -1,0 +1,59 @@
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+write_files:
+  - path: /etc/init.d/usaco-practice
+    permissions: '0755'
+    content: |
+      #!/sbin/openrc-run
+      description="USACO IDE Practice"
+      directory=/opt/usaco-ide
+      command=/usr/bin/node
+      command_args="backend/server.js"
+      command_user="usaco:usaco"
+      command_background=true
+      pidfile=/run/usaco-practice.pid
+      output_log=/var/lib/usaco-ide/server.log
+      error_log=/var/lib/usaco-ide/server.log
+      export HOME=/var/lib/usaco-ide
+      export TMPDIR=/var/lib/usaco-ide/tmp
+      export USACO_IDE_USER_DATA_DIR=/var/lib/usaco-ide
+      export USACO_IDE_HOST=127.0.0.1
+      export USACO_COMPANION_PORT=0
+      depend() { need net; }
+  - path: /etc/init.d/usaco-relay
+    permissions: '0755'
+    content: |
+      #!/sbin/openrc-run
+      description="USACO IDE loopback relay"
+      command=/usr/bin/socat
+      command_args="TCP-LISTEN:5050,bind=10.0.2.15,reuseaddr,fork TCP:127.0.0.1:5050"
+      command_user="usaco:usaco"
+      command_background=true
+      pidfile=/run/usaco-relay.pid
+      depend() { need usaco-practice; }
+  - path: /usr/local/sbin/install-usaco-practice
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      exec >/dev/ttyS0 2>&1
+      echo "USACO guest provisioning started"
+      apk add nodejs npm git g++ socat
+      case "$(node --version)" in v24.*) ;; *) echo "Node 24 required"; exit 1;; esac
+      adduser -D -H -s /sbin/nologin -h /var/lib/usaco-ide usaco
+      install -d -m 0700 -o usaco -g usaco /var/lib/usaco-ide /var/lib/usaco-ide/tmp
+      git clone --depth 1 --single-branch --branch codex/personal-v1 https://github.com/IwAnTtobEAneNgiNeEr/usaco-ide-2.git /opt/usaco-ide
+      cd /opt/usaco-ide
+      test "$(git rev-parse HEAD)" = '5f53f45a0e9db354065c906b8a7fa9ad09b3a49c'
+      npm run setup -- --no-audit --no-fund
+      node --version
+      g++ --version
+      rc-update add usaco-practice default
+      rc-update add usaco-relay default
+      touch /etc/cloud/cloud-init.disabled
+      echo "USACO provisioned exact 5f53f45"
+      sync
+      poweroff
+runcmd:
+  - [ /usr/local/sbin/install-usaco-practice ]
